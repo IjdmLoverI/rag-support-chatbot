@@ -403,9 +403,6 @@ export class ChatWidget {
           bot.text += event.text;
           renderAnswer(bubble, bot.text, bot.sources ?? []);
           this.scrollToEnd();
-        } else if (event.type === "reset") {
-          bot.text = "";
-          renderAnswer(bubble, "", []);
         } else if (event.type === "done") {
           bot.text = event.text;
           bot.answered = event.answered;

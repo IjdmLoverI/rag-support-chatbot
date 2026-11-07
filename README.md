@@ -160,7 +160,8 @@ button.
 
 The Claude adapter streams with the official SDK, sends `output_config.effort` (default `low`,
 which suits short support answers), caches the system prompt, opts into server-side refusal
-fallbacks, and turns a `refusal` stop reason into a polite handoff offer.
+fallbacks (when the fallback model takes over mid-answer it continues the partial answer, which is
+kept), and turns a `refusal` stop reason into a polite handoff offer.
 
 ## Configuration
 

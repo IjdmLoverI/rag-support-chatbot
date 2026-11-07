@@ -1,7 +1,7 @@
 import type { ChatTurn, PromptContext } from "@/lib/llm/prompt";
 import type { RetrievedPassage } from "@/lib/search/retriever";
 
-export type AnswerEvent = { type: "text"; text: string } | { type: "reset" };
+export type AnswerEvent = { type: "text"; text: string };
 
 export interface AnswerRequest {
   question: string;

@@ -28,7 +28,6 @@ export type ChatEvent =
       sources: SourceRef[];
     }
   | { type: "delta"; text: string }
-  | { type: "reset" }
   | { type: "done"; answered: boolean; text: string; citations: Citation[]; handoffSuggested: boolean }
   | { type: "error"; message: string; handoffSuggested: boolean };
 
@@ -185,13 +184,6 @@ export class ChatService {
           context: { botName: bot.name, companyName: bot.companyName },
           signal: input.signal,
         })) {
-          if (event.type === "reset") {
-            text = "";
-            pending = "";
-            decided = false;
-            yield { type: "reset" };
-            continue;
-          }
           if (decided) {
             text += event.text;
             yield { type: "delta", text: event.text };

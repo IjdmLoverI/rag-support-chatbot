@@ -5,7 +5,7 @@ import { AnthropicProvider } from "@/lib/llm/anthropic";
 import { OpenAIProvider } from "@/lib/llm/openai";
 import { ProviderRefusalError, type AnswerRequest } from "@/lib/llm/types";
 import type { RetrievedPassage } from "@/lib/search/retriever";
-import { anthropicStream, collect, openaiStream } from "../support/sse";
+import { anthropicStream, collect, openaiStream, sseResponse } from "../support/sse";
 
 const passages: RetrievedPassage[] = [
   {
@@ -119,6 +119,44 @@ describe("AnthropicProvider (network mocked)", () => {
       expect(calls[0]?.body).not.toHaveProperty("fallbacks");
       expect(calls[0]?.headers.get("anthropic-beta") ?? "").not.toContain("server-side-fallback");
     }
+  });
+
+  it("keeps the partial answer when the fallback model takes over mid-stream", async () => {
+    const delta = (index: number, text: string) => ({
+      event: "content_block_delta",
+      data: { type: "content_block_delta", index, delta: { type: "text_delta", text } },
+    });
+    const block = (index: number, content_block: unknown) => [
+      { event: "content_block_start", data: { type: "content_block_start", index, content_block } },
+      { event: "content_block_stop", data: { type: "content_block_stop", index } },
+    ];
+    const [textStart, textStop] = block(0, { type: "text", text: "" });
+    const [nextStart, nextStop] = block(2, { type: "text", text: "" });
+    const { fetchImpl } = capture(() =>
+      sseResponse([
+        {
+          event: "message_start",
+          data: {
+            type: "message_start",
+            message: { id: "msg_fb", type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 120, output_tokens: 1 } },
+          },
+        },
+        textStart as { event: string; data: unknown },
+        delta(0, "A full charge [1] "),
+        textStop as { event: string; data: unknown },
+        ...block(1, { type: "fallback", from: { model: "claude-opus-5-5" }, to: { model: "claude-opus-5" } }),
+        nextStart as { event: string; data: unknown },
+        delta(2, "takes about 4.5 hours."),
+        nextStop as { event: string; data: unknown },
+        { event: "message_delta", data: { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 20 } } },
+        { event: "message_stop", data: { type: "message_stop" } },
+      ]),
+    );
+    const events = await collect(make(fetchImpl).stream(request));
+    expect(events).toEqual([
+      { type: "text", text: "A full charge [1] " },
+      { type: "text", text: "takes about 4.5 hours." },
+    ]);
   });
 
   it("turns a refusal stop reason into ProviderRefusalError", async () => {
