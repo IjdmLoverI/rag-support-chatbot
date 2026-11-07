@@ -1,17 +1,28 @@
 import "server-only";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { readCookie, SESSION_COOKIE, verifySessionToken, type SessionPayload } from "@/lib/auth/session";
-import { getContainer } from "@/lib/container";
+import { getContainer, type Container } from "@/lib/container";
 import { errorJson } from "@/lib/http/request";
 
-/** For server components: redirects to the login page without a valid session. */
-export async function requireAdminPage(): Promise<SessionPayload> {
+/**
+ * Session check for server components, memoised per request. Every admin page calls it (through
+ * `adminPageContainer`) instead of trusting the layout: a client can ask Next to render only the
+ * page segment of a route, and then the layout never runs.
+ */
+export const requireAdminPage = cache(async (): Promise<SessionPayload> => {
   const { config, now } = await getContainer();
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const session = verifySessionToken(token, config.sessionSecret, now().getTime());
   if (!session) redirect("/admin/login");
   return session;
+});
+
+/** The container for an admin page, handed out only after the session check passed. */
+export async function adminPageContainer(): Promise<Container> {
+  await requireAdminPage();
+  return getContainer();
 }
 
 export async function getAdminSession(): Promise<SessionPayload | null> {

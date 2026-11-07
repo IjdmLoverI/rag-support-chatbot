@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ThumbsDown } from "lucide-react";
 import { QuestionsChart } from "@/components/admin/questions-chart";
 import { EmptyState, PageHeader, StatCard } from "@/components/admin/ui";
-import { getContainer } from "@/lib/container";
+import { adminPageContainer } from "@/lib/auth/guard";
 import { formatDateTime, percent, truncate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ function plainAnswer(text: string): string {
 }
 
 export default async function AnalyticsPage() {
-  const { repo, now } = await getContainer();
+  const { repo, now } = await adminPageContainer();
   const today = now();
   const since = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - (RANGE_DAYS - 1)));
   const a = await repo.getAnalytics(since.toISOString(), RANGE_DAYS);

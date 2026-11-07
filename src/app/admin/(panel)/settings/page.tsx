@@ -3,13 +3,13 @@ import { BotSettingsForm } from "@/components/admin/bot-settings-form";
 import { EmbedSnippet } from "@/components/admin/embed-snippet";
 import { RetrievalPlayground } from "@/components/admin/retrieval-playground";
 import { Badge, PageHeader } from "@/components/admin/ui";
-import { getContainer } from "@/lib/container";
+import { adminPageContainer } from "@/lib/auth/guard";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Widget and settings" };
 
 export default async function SettingsPage() {
-  const { repo, config, provider, embedder, handoff } = await getContainer();
+  const { repo, config, provider, embedder, handoff } = await adminPageContainer();
   const bot = await repo.getBot(config.BOT_ID);
   const status = embedder.status();
   const rows: [string, React.ReactNode][] = [

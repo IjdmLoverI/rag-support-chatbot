@@ -2,14 +2,13 @@ import { MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { AdminNav } from "@/components/admin/nav";
 import { LogoutButton } from "@/components/admin/logout-button";
-import { requireAdminPage } from "@/lib/auth/guard";
-import { getContainer } from "@/lib/container";
+import { adminPageContainer, requireAdminPage } from "@/lib/auth/guard";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const session = await requireAdminPage();
-  const { provider, repo } = await getContainer();
+  const { provider, repo } = await adminPageContainer();
   const openTickets = (await repo.listTickets("open")).length;
 
   return (

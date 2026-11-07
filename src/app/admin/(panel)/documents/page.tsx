@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { DocumentsManager } from "@/components/admin/documents-manager";
 import { PageHeader } from "@/components/admin/ui";
-import { getContainer } from "@/lib/container";
+import { adminPageContainer } from "@/lib/auth/guard";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Documents" };
 
 export default async function DocumentsPage() {
-  const { repo, embedder, config } = await getContainer();
+  const { repo, embedder, config } = await adminPageContainer();
   const documents = await repo.listDocuments();
   return (
     <>
