@@ -43,3 +43,23 @@ test("a site that is not on the allowlist does not get the widget", async ({ pag
   await expect(page.locator("[data-kb-assistant]")).toHaveCount(0);
   expect(warnings.some((w) => w.includes("[support-assistant] not loaded"))).toBe(true);
 });
+
+test("an answer that finishes while the handoff form is open shows up back in the chat", async ({ page }) => {
+  // Hold the answer back so the visitor can open the handoff form and return while it is pending.
+  await page.route("**/api/chat", async (route) => {
+    const response = await route.fetch();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.fulfill({ response });
+  });
+  await page.goto(CUSTOMER_SITE);
+  const w = widget(page);
+  await w.launcher.click();
+  await w.input.fill("How do I pair the app with my bike?");
+  await w.input.press("Enter");
+  await page.getByRole("button", { name: "Talk to a person" }).first().click();
+  await expect(page.getByRole("heading", { name: "Talk to a person" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to chat" }).click();
+  await expect(w.lastAnswer.locator(".meta-row")).toBeVisible();
+  await expect(w.lastAnswer).toContainText(/pair/i);
+  await expect(widget(page).log.locator(".msg.bot")).toHaveCount(2); // greeting + answer
+});
