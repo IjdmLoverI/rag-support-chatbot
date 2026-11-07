@@ -10,6 +10,7 @@ import { chunkMarkdown, type ChunkOptions } from "@/lib/ingest/chunker";
 import { ACCEPTED_EXTENSIONS, detectKind, extractDocument, UnsupportedDocumentError } from "@/lib/ingest/extract";
 import type { FetchedDocument } from "@/lib/ingest/fetch-url";
 import { indexText } from "@/lib/search/chunk-text";
+import { searchableText } from "@/lib/search/retriever";
 
 export interface EmbedderProvider {
   get(): Promise<Embedder>;
@@ -190,23 +191,24 @@ export class IngestionService {
       const pieces = chunkMarkdown(extraction.markdown, this.deps.chunkOptions);
       if (!pieces.length) throw new UnsupportedDocumentError("No text could be split into chunks.");
 
+      const scanned = pieces.map((p) => ({ ...p, flags: scanForInjection(p.text).flagged ? [INJECTION_FLAG] : [] }));
       const embedder = await this.deps.embedder.get();
       const vectors: Float32Array[] = [];
-      for (let i = 0; i < pieces.length; i += EMBED_BATCH) {
-        const batch = pieces.slice(i, i + EMBED_BATCH);
+      for (let i = 0; i < scanned.length; i += EMBED_BATCH) {
+        const batch = scanned.slice(i, i + EMBED_BATCH);
         vectors.push(
-          ...(await embedder.embed(batch.map((p) => indexText(extraction.title, p.headingPath, p.text)))),
+          ...(await embedder.embed(batch.map((p) => indexText(extraction.title, p.headingPath, searchableText(p))))),
         );
       }
 
-      const chunks: NewChunk[] = pieces.map((p, i) => ({
+      const chunks: NewChunk[] = scanned.map((p, i) => ({
         ordinal: p.ordinal,
         headingPath: p.headingPath,
         text: p.text,
         tokenCount: p.tokenCount,
         embedding: vectors[i] ?? null,
         embeddingModel: embedder.id,
-        flags: scanForInjection(p.text).flagged ? [INJECTION_FLAG] : [],
+        flags: p.flags,
       }));
       const flagged = chunks.some((c) => c.flags.includes(INJECTION_FLAG));
 

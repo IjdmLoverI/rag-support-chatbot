@@ -38,7 +38,11 @@ Dark mode follows the system setting in the admin and in the widget
   overlap, and embedded locally.
 - Hybrid retrieval: BM25 and vector search, merged with reciprocal rank fusion.
 - Streaming answers with numbered citations; each number links to the exact source passage.
-- When the docs do not cover a question the bot says so, skips the model call, and offers a handoff.
+- When retrieval finds the docs do not cover a question, the bot says so, skips the model call and
+  offers a handoff. Borderline questions go to the LLM, which is told to answer `NO_ANSWER` when the
+  passages do not hold the answer. Sentences flagged as addressed to an AI never count as evidence
+  that a question is covered. Demo mode's quote gate is a heuristic: it hands off a few paraphrased
+  questions and can still add a loosely related sentence to an answer.
 
 **Embeddable widget**
 - One script tag, Shadow DOM, 29 KB (10 KB gzipped). Theme colour, position, greeting, suggestions and bot
