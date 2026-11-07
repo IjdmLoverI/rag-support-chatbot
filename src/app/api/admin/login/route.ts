@@ -2,7 +2,7 @@ import { z } from "zod";
 import { currentSessionVersion } from "@/lib/auth/guard";
 import { checkCredentials, createSessionToken, sessionCookie } from "@/lib/auth/session";
 import { getContainer } from "@/lib/container";
-import { errorJson, json, readJson } from "@/lib/http/request";
+import { badBody, errorJson, json, readJson } from "@/lib/http/request";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,8 +31,8 @@ export async function POST(request: Request) {
   let body: z.infer<typeof Body>;
   try {
     body = Body.parse(await readJson(request));
-  } catch {
-    return errorJson(400, "bad_request", "Expected { email, password }.");
+  } catch (error) {
+    return badBody(error, "Expected { email, password }.");
   }
 
   if (!checkCredentials(body.email, body.password, { email: config.ADMIN_EMAIL, password: config.ADMIN_PASSWORD })) {

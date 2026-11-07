@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getContainer } from "@/lib/container";
-import { errorJson, json, preflight, readJson, widgetCors } from "@/lib/http/request";
+import { badBody, errorJson, json, preflight, readJson, widgetCors } from "@/lib/http/request";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
         : field === "question"
           ? "Please describe your question (3 to 2000 characters)."
           : "Expected { botId, email, question }.";
-    return errorJson(400, "bad_request", message, cors.headers);
+    return badBody(error, message, cors.headers);
   }
 
   const cors = await widgetCors(request, container, body.botId);

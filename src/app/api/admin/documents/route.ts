@@ -3,7 +3,7 @@ import { getContainer } from "@/lib/container";
 import { errorMessage } from "@/lib/guard/logger";
 import { DocumentTooLargeError } from "@/lib/ingest/service";
 import { UnsupportedDocumentError } from "@/lib/ingest/extract";
-import { errorJson, json } from "@/lib/http/request";
+import { BodyTooLargeError, errorJson, json, readBody } from "@/lib/http/request";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,12 +20,18 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const denied = await adminApiGuard(request);
   if (denied) return denied;
-  const { ingestion } = await getContainer();
+  const { ingestion, config } = await getContainer();
 
+  // Read at most what MAX_FILES full-size files plus multipart overhead can take, before parsing.
+  const maxBody = Math.round(config.UPLOAD_MAX_MB * 1_000_000) * MAX_FILES + 1_000_000;
   let form: FormData;
   try {
-    form = await request.formData();
-  } catch {
+    const bytes = await readBody(request, maxBody);
+    form = await new Response(bytes, { headers: { "content-type": request.headers.get("content-type") ?? "" } }).formData();
+  } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      return errorJson(413, "payload_too_large", `Upload at most ${MAX_FILES} files of up to ${config.UPLOAD_MAX_MB} MB each.`);
+    }
     return errorJson(400, "bad_request", "Send the files as multipart/form-data in a field named 'files'.");
   }
   const files = form.getAll("files").filter((f): f is File => typeof f === "object" && "arrayBuffer" in f);

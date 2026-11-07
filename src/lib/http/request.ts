@@ -68,12 +68,57 @@ export function preflight(cors: CorsDecision): Response {
   return new Response(null, { status: 204, headers: cors.headers });
 }
 
+export class BodyTooLargeError extends RangeError {
+  constructor(readonly maxBytes: number) {
+    super(`Request body is larger than ${maxBytes} bytes.`);
+  }
+}
+
+/**
+ * Reads a request body up to `maxBytes`, refusing a larger declared Content-Length up front and
+ * cancelling the upload as soon as a chunked body passes the cap, so an oversized request never
+ * sits in memory whole.
+ */
+export async function readBody(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await request.body?.cancel().catch(() => undefined);
+    throw new BodyTooLargeError(maxBytes);
+  }
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new BodyTooLargeError(maxBytes);
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return out;
+}
+
 export async function readJson(request: Request, maxBytes = 32_000): Promise<unknown> {
-  const text = await request.text();
-  if (text.length > maxBytes) throw new RangeError("Request body too large.");
+  const text = new TextDecoder().decode(await readBody(request, maxBytes));
   try {
     return JSON.parse(text);
   } catch {
     throw new SyntaxError("Request body is not valid JSON.");
   }
+}
+
+/** 413 for an oversized body, otherwise 400 with `message`. */
+export function badBody(error: unknown, message: string, headers: Record<string, string> = {}): Response {
+  if (error instanceof BodyTooLargeError) return errorJson(413, "payload_too_large", "The request is too large.", headers);
+  return errorJson(400, "bad_request", message, headers);
 }

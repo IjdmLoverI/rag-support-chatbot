@@ -3,7 +3,7 @@ import { OPTIONS, POST } from "@/app/api/chat/route";
 import { GET as widgetConfig } from "@/app/api/widget/config/route";
 import { setContainerForTests, type Container } from "@/lib/container";
 import { testContainer, withSamples } from "../support/container";
-import { CUSTOMER, post, readEvents } from "./helpers";
+import { APP, CUSTOMER, post, readEvents } from "./helpers";
 
 let container: Container;
 
@@ -99,6 +99,21 @@ describe("POST /api/chat", () => {
     expect((await ask("x".repeat(1001))).status).toBe(413);
     expect((await POST(post("/api/chat", "{not json", { origin: CUSTOMER }))).status).toBe(400);
     expect((await POST(post("/api/chat", { botId: "nope", message: "hi" }, { origin: CUSTOMER }))).status).toBe(404);
+  });
+
+  it("answers 413 to an oversized body without buffering it", async () => {
+    let pulled = 0;
+    const chunk = new TextEncoder().encode(`{"botId":"kitebird","message":"${"x".repeat(16_000)}`);
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        controller.enqueue(chunk); // endless: 16 KB per pull
+      },
+    });
+    const request = new Request(`${APP}/api/chat`, { method: "POST", body, duplex: "half" } as RequestInit);
+    const response = await POST(request);
+    expect(response.status).toBe(413);
+    expect(pulled).toBeLessThan(10);
   });
 
   it("starts a new conversation when the id is unknown", async () => {

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ChatInputError } from "@/lib/chat/service";
 import { getContainer } from "@/lib/container";
 import { errorMessage } from "@/lib/guard/logger";
-import { errorJson, preflight, readJson, widgetCors } from "@/lib/http/request";
+import { badBody, errorJson, preflight, readJson, widgetCors } from "@/lib/http/request";
 import { sseEvent } from "@/lib/http/sse";
 
 export const runtime = "nodejs";
@@ -26,9 +26,9 @@ export async function POST(request: Request) {
   let body: z.infer<typeof Body>;
   try {
     body = Body.parse(await readJson(request));
-  } catch {
+  } catch (error) {
     const cors = await widgetCors(request, container, null, true);
-    return errorJson(400, "bad_request", "Expected { botId, conversationId?, message }.", cors.headers);
+    return badBody(error, "Expected { botId, conversationId?, message }.", cors.headers);
   }
 
   const cors = await widgetCors(request, container, body.botId);
