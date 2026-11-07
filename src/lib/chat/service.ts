@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Repository } from "@/lib/db/repository";
 import type { AnswerMode, BotRecord, Citation, ConversationRecord } from "@/lib/db/types";
+import { sourceHref } from "@/lib/format";
 import { errorMessage, type Logger } from "@/lib/guard/logger";
 import { parseCitations } from "@/lib/llm/citations";
 import { notFoundAnswer } from "@/lib/llm/extractive";
@@ -158,7 +159,7 @@ export class ChatService {
       documentId: p.documentId,
       title: p.documentTitle,
       section: p.section,
-      url: `${this.deps.appUrl}/sources/${p.chunkId}`,
+      url: `${this.deps.appUrl}${sourceHref(p.chunkId, p.documentId)}`,
     }));
 
     const assistantId = randomUUID();

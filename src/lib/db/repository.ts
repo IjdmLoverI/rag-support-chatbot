@@ -20,7 +20,16 @@ import type {
 export type DocumentPatch = Partial<
   Pick<
     DocumentRecord,
-    "title" | "status" | "error" | "chunkCount" | "flags" | "embeddingModel" | "indexedAt" | "updatedAt"
+    | "title"
+    | "status"
+    | "error"
+    | "chunkCount"
+    | "flags"
+    | "embeddingModel"
+    | "indexedAt"
+    | "updatedAt"
+    | "contentHash"
+    | "sizeBytes"
   >
 >;
 

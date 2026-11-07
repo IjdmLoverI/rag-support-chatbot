@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import type { Citation } from "@/lib/db/types";
+import { sourceHref } from "@/lib/format";
 import { splitCitationMarkers } from "@/lib/llm/citations";
 
 function Inline({ text, citations }: { text: string; citations: Citation[] }) {
@@ -14,7 +15,7 @@ function Inline({ text, citations }: { text: string; citations: Citation[] }) {
           return (
             <a
               key={j}
-              href={`/sources/${c.chunkId}`}
+              href={sourceHref(c.chunkId, c.documentId)}
               className="mx-0.5 inline-grid h-[18px] min-w-[18px] place-items-center rounded-md border border-line bg-panel px-1 align-[2px] text-[11px] leading-none font-bold text-accent-text no-underline hover:border-accent-text"
               aria-label={`Source ${part}: ${c.title}, ${c.section}`}
             >

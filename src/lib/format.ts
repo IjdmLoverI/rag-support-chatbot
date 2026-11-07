@@ -59,3 +59,12 @@ export function plainText(markdown: string): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
+
+/**
+ * Link to a cited passage. The document id lets the source page fall back to the document when
+ * the passage itself changed after the answer was written.
+ */
+export function sourceHref(chunkId: string, documentId?: string | null): string {
+  const path = `/sources/${encodeURIComponent(chunkId)}`;
+  return documentId ? `${path}?doc=${encodeURIComponent(documentId)}` : path;
+}
