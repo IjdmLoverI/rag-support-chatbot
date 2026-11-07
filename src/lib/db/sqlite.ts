@@ -422,6 +422,20 @@ export class SqliteRepository implements Repository {
     return row.value;
   }
 
+  async getSessionEpoch(): Promise<number> {
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'session_epoch'").get() as { value: number } | undefined;
+    return row?.value ?? 0;
+  }
+
+  async bumpSessionEpoch(): Promise<number> {
+    this.db
+      .prepare(
+        "INSERT INTO meta (key, value) VALUES ('session_epoch', 1) ON CONFLICT(key) DO UPDATE SET value = value + 1",
+      )
+      .run();
+    return this.getSessionEpoch();
+  }
+
   async getBot(id: string): Promise<BotRecord | null> {
     const row = this.db.prepare("SELECT * FROM bots WHERE id = ?").get(id) as Row | undefined;
     return row ? toBot(row) : null;

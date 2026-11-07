@@ -2,9 +2,31 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { readCookie, SESSION_COOKIE, verifySessionToken, type SessionPayload } from "@/lib/auth/session";
+import { checkSession, readCookie, SESSION_COOKIE, sessionVersion, type SessionPayload } from "@/lib/auth/session";
 import { getContainer, type Container } from "@/lib/container";
 import { errorJson } from "@/lib/http/request";
+
+/**
+ * The version every valid admin session must carry. It changes when the admin signs out (the
+ * epoch moves) and when ADMIN_EMAIL or ADMIN_PASSWORD change, which ends older sessions.
+ */
+export async function currentSessionVersion(container: Container): Promise<string | null> {
+  const { config, repo } = container;
+  if (!config.ADMIN_EMAIL || !config.ADMIN_PASSWORD) return null;
+  const epoch = await repo.getSessionEpoch();
+  return sessionVersion(config.sessionSecret, { email: config.ADMIN_EMAIL, password: config.ADMIN_PASSWORD }, epoch);
+}
+
+async function sessionFor(token: string | null | undefined, container: Container): Promise<SessionPayload | null> {
+  const version = await currentSessionVersion(container);
+  if (!version || !container.config.ADMIN_EMAIL) return null;
+  return checkSession(token, {
+    secret: container.config.sessionSecret,
+    nowMs: container.now().getTime(),
+    email: container.config.ADMIN_EMAIL,
+    version,
+  });
+}
 
 /**
  * Session check for server components, memoised per request. Every admin page calls it (through
@@ -12,9 +34,7 @@ import { errorJson } from "@/lib/http/request";
  * page segment of a route, and then the layout never runs.
  */
 export const requireAdminPage = cache(async (): Promise<SessionPayload> => {
-  const { config, now } = await getContainer();
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  const session = verifySessionToken(token, config.sessionSecret, now().getTime());
+  const session = await getAdminSession();
   if (!session) redirect("/admin/login");
   return session;
 });
@@ -26,9 +46,13 @@ export async function adminPageContainer(): Promise<Container> {
 }
 
 export async function getAdminSession(): Promise<SessionPayload | null> {
-  const { config, now } = await getContainer();
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  return verifySessionToken(token, config.sessionSecret, now().getTime());
+  const container = await getContainer();
+  return sessionFor((await cookies()).get(SESSION_COOKIE)?.value, container);
+}
+
+/** The signed-in admin behind an API request, or null. */
+export async function apiSession(request: Request): Promise<SessionPayload | null> {
+  return sessionFor(readCookie(request.headers.get("cookie"), SESSION_COOKIE), await getContainer());
 }
 
 /**
@@ -37,11 +61,8 @@ export async function getAdminSession(): Promise<SessionPayload | null> {
  * the SameSite cookie).
  */
 export async function adminApiGuard(request: Request): Promise<Response | null> {
-  const { config, now } = await getContainer();
-  const token = readCookie(request.headers.get("cookie"), SESSION_COOKIE);
-  if (!verifySessionToken(token, config.sessionSecret, now().getTime())) {
-    return errorJson(401, "unauthorized", "Sign in to the admin first.");
-  }
+  const { config } = await getContainer();
+  if (!(await apiSession(request))) return errorJson(401, "unauthorized", "Sign in to the admin first.");
   if (request.method !== "GET" && request.method !== "HEAD") {
     const origin = request.headers.get("origin");
     if (origin && origin !== config.appOrigin) return errorJson(403, "bad_origin", "Cross-site request blocked.");

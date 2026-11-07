@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { checkCredentials, createSessionToken, readCookie, sessionCookie, verifySessionToken } from "@/lib/auth/session";
+import { checkCredentials, checkSession, createSessionToken, readCookie, sessionCookie, sessionVersion, verifySessionToken } from "@/lib/auth/session";
 import { loadConfig } from "@/lib/config";
 import type { TicketRecord } from "@/lib/db/types";
 import { decideCors } from "@/lib/http/cors";
@@ -83,18 +83,30 @@ describe("admin session tokens", () => {
   const secret = "s3cret";
 
   it("round-trips and expires", () => {
-    const token = createSessionToken("admin@kitebird.example", secret, 0);
+    const token = createSessionToken("admin@kitebird.example", secret, 0, "v1");
     expect(verifySessionToken(token, secret, 1000)?.sub).toBe("admin@kitebird.example");
     expect(verifySessionToken(token, secret, 13 * 3600 * 1000)).toBeNull();
   });
 
   it("rejects tampering and other secrets", () => {
-    const token = createSessionToken("admin@kitebird.example", secret, 0);
+    const token = createSessionToken("admin@kitebird.example", secret, 0, "v1");
     const [body, sig] = token.split(".");
-    const forged = Buffer.from(JSON.stringify({ sub: "evil", exp: 9e9 })).toString("base64url");
+    const forged = Buffer.from(JSON.stringify({ sub: "evil", exp: 9e9, v: "v1" })).toString("base64url");
     expect(verifySessionToken(`${forged}.${sig}`, secret, 0)).toBeNull();
     expect(verifySessionToken(`${body}.${sig}`, "other", 0)).toBeNull();
     expect(verifySessionToken("garbage", secret, 0)).toBeNull();
+  });
+
+  it("accepts a session only for the configured admin and the current version", () => {
+    const creds = { email: "admin@kitebird.example", password: "pw-1" };
+    const v0 = sessionVersion(secret, creds, 0);
+    const token = createSessionToken(creds.email, secret, 0, v0);
+    const expected = { secret, nowMs: 1000, email: "Admin@Kitebird.example", version: v0 };
+    expect(checkSession(token, expected)?.sub).toBe(creds.email);
+    expect(checkSession(token, { ...expected, version: sessionVersion(secret, creds, 1) })).toBeNull();
+    expect(checkSession(token, { ...expected, version: sessionVersion(secret, { ...creds, password: "pw-2" }, 0) })).toBeNull();
+    expect(checkSession(token, { ...expected, email: "other@kitebird.example" })).toBeNull();
+    expect(v0).not.toContain("pw-1");
   });
 
   it("checks credentials case-insensitively for the email only", () => {

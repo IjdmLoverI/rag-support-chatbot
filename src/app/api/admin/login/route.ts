@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { currentSessionVersion } from "@/lib/auth/guard";
 import { checkCredentials, createSessionToken, sessionCookie } from "@/lib/auth/session";
 import { getContainer } from "@/lib/container";
 import { clientIp, errorJson, json, readJson } from "@/lib/http/request";
@@ -39,7 +40,8 @@ export async function POST(request: Request) {
     return errorJson(401, "invalid_credentials", "Email or password is incorrect.");
   }
 
-  const token = createSessionToken(config.ADMIN_EMAIL, config.sessionSecret, now().getTime());
+  const version = (await currentSessionVersion(container)) as string;
+  const token = createSessionToken(config.ADMIN_EMAIL, config.sessionSecret, now().getTime(), version);
   logger.info("admin.login", { email: config.ADMIN_EMAIL });
   return json({ ok: true }, { headers: { "set-cookie": sessionCookie(token, config.appOrigin.startsWith("https:")) } });
 }

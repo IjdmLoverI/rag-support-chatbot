@@ -45,6 +45,11 @@ export interface Repository {
   /** Bumped on every chunk change; retrievers rebuild their in-memory index when it moves. */
   getIndexVersion(): Promise<number>;
 
+  // Admin sessions
+  /** Part of every admin session's version; bumping it signs every admin out. */
+  getSessionEpoch(): Promise<number>;
+  bumpSessionEpoch(): Promise<number>;
+
   // Bots
   getBot(id: string): Promise<BotRecord | null>;
   listBots(): Promise<BotRecord[]>;
