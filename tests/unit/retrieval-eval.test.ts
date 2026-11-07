@@ -10,7 +10,16 @@ import { testContainer, withSamples } from "../support/container";
  * embedder so CI needs no model download. `npm run eval` prints the same numbers (and the local
  * model's) in full.
  */
-const FLOOR = { hybridHitAt3: 0.92, hybridHitAt5: 0.96, hybridMrr: 0.85, answerability: 0.84 };
+const FLOOR = {
+  hybridHitAt3: 0.92,
+  hybridHitAt5: 0.96,
+  hybridMrr: 0.85,
+  answerability: 0.84,
+  // The LLM gate is loose on purpose (the model can still decline), but it must keep every
+  // covered question and keep handing off at least the uncovered ones it does today.
+  llmGateRecall: 0.96,
+  llmGateRejection: 0.16,
+};
 
 let container: Container;
 let golden: GoldenItem[];
@@ -51,12 +60,17 @@ describe("retrieval quality floor", () => {
     expect(hybrid?.mrr).toBeGreaterThanOrEqual(FLOOR.hybridMrr);
   });
 
-  it("hybrid is at least as good as either retriever alone on MRR", () => {
+  it("hybrid is at least as good as the better retriever alone on MRR", () => {
     const by = Object.fromEntries(report.modes.map((m) => [m.mode, m.mrr]));
-    expect(by.hybrid).toBeGreaterThanOrEqual(Math.min(by.bm25 ?? 0, by.vector ?? 0));
+    expect(by.hybrid).toBeGreaterThanOrEqual(Math.max(by.bm25 ?? 0, by.vector ?? 0));
   });
 
-  it("tells answerable questions from ones the docs do not cover", () => {
+  it("tells answerable questions from ones the docs do not cover (demo gate)", () => {
     expect(report.answerability.accuracy).toBeGreaterThanOrEqual(FLOOR.answerability);
+  });
+
+  it("sends covered questions to the model and hands off some uncovered ones without a call (LLM gate)", () => {
+    expect(report.relevance.recall).toBeGreaterThanOrEqual(FLOOR.llmGateRecall);
+    expect(report.relevance.rejection).toBeGreaterThanOrEqual(FLOOR.llmGateRejection);
   });
 });

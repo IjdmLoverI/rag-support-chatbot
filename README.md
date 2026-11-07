@@ -74,7 +74,8 @@ Dark mode follows the system setting in the admin and in the widget
 
 **Measured retrieval**
 - `eval/golden.json`: 26 questions with their expected source document plus 6 the docs do not
-  answer. `npm run eval` prints hit@1/3/5, MRR and answerability; a unit test enforces a floor.
+  answer. `npm run eval` prints hit@1/3/5, MRR, answerability and how the LLM gate routes
+  questions; a unit test enforces a floor.
   See [Retrieval quality](#retrieval-quality) for the current numbers.
 
 ## Architecture
@@ -207,16 +208,19 @@ All settings are environment variables; `.env.example` lists them with defaults.
 The answerability gate (hand off instead of answering) is right on 29 of 32 questions with the
 local model and 28 of 32 with the hashing embedder; it never answered an unanswerable question
 with the local model. The misses are paraphrases with little word overlap ("set me back" for
-price), where a real LLM behind the looser gate still gets the passages and decides.
+price), where a real LLM behind the looser gate still gets the passages and decides. That looser
+gate keeps all 26 covered questions and, with the hashing embedder, hands 1 of the 6 uncovered
+ones off without a model call; the model declines the rest with `NO_ANSWER`.
 `tests/unit/retrieval-eval.test.ts` fails the build if the hashing-embedder numbers drop below
-hit@3 92%, hit@5 96%, MRR 0.85 or answerability 84%.
+hit@3 92%, hit@5 96%, MRR 0.85 or answerability 84%, if hybrid MRR falls below the better single
+retriever, or if the LLM gate drops a covered question or hands off fewer uncovered ones.
 
 ## Tests
 
 | Command | What it covers |
 |---|---|
 | `npm test` | Vitest unit and API route tests: chunker, BM25, RRF, citation parsing, PII redaction, injection filter and prompt construction, rate limiter, extractors (all five formats), SSRF guard, Claude and OpenAI adapters with the network mocked, notifiers, sessions, CORS, every API route, and the retrieval quality floor |
-| `npm run eval` | Retrieval report: hit@k, MRR and answerability per retriever |
+| `npm run eval` | Retrieval report: hit@k, MRR and answerability per retriever, and the LLM gate's routing |
 | `npm run e2e` | Playwright: upload the sample docs in the admin, ask in the widget on the second-origin site, open a citation, give feedback, hand off, find the ticket in the inbox and the outbox; keyboard-only use; allowlist enforcement; phone layout; axe on the customer site, widget, hosted chat and every admin page |
 | `npm run lint`, `npm run typecheck` | ESLint (Next config) and `tsc --noEmit` |
 | `npm run screenshots` | Regenerates `docs/screenshots` against a seeded database |
