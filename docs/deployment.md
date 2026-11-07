@@ -11,8 +11,8 @@ Render, Railway, Fly.io or any VPS:
 2. Mount a persistent volume and point `DATABASE_PATH` (for example `/data/app.sqlite`) and
    `MODEL_CACHE_DIR` (for example `/data/models`) at it.
 3. Set `APP_URL` to the public URL, `SESSION_SECRET` to a random 32-byte hex string, real
-   `ADMIN_EMAIL` / `ADMIN_PASSWORD`, `WIDGET_ALLOWED_ORIGINS` to the customer sites, and
-   `TRUST_PROXY=true` when a load balancer sets `X-Forwarded-For`.
+   `ADMIN_EMAIL` / `ADMIN_PASSWORD`, `WIDGET_ALLOWED_ORIGINS` to the customer sites, and tell
+   the rate limiter how to find the visitor's address (next section).
    A production server on a non-localhost `APP_URL` refuses to start with the example
    `SESSION_SECRET` or demo `ADMIN_PASSWORD` from `.env.example`, a missing or shorter than
    32-character secret, or an admin password shorter than 12 characters.
@@ -20,6 +20,26 @@ Render, Railway, Fly.io or any VPS:
    the model download.
 5. Add `ANTHROPIC_API_KEY` to switch from demo mode to Claude. Add Slack / Telegram / email keys
    for live handoff notifications.
+
+## Client addresses and rate limits
+
+Route handlers never see the TCP socket, and `next start` passes a client's own
+`X-Forwarded-For` through unchanged (it only fills the header when it is missing). So the app
+believes the header only as far as your own proxies wrote it:
+
+- `CLIENT_IP_HEADER`: the header your edge overwrites with the client address, for example
+  `cf-connecting-ip` behind Cloudflare, `fly-client-ip` on Fly.io, or `x-real-ip` when nginx sets
+  `proxy_set_header X-Real-IP $remote_addr`. Check your platform's documentation for the header
+  it overwrites; a header the client can set itself is no better than `X-Forwarded-For`.
+- `TRUST_PROXY_HOPS`: the number of proxies in front of the app that append to
+  `X-Forwarded-For` (nginx with `$proxy_add_x_forwarded_for` is one). The entry that many places
+  from the right is the address the outermost proxy saw; anything to its left came from the client.
+- Neither set: the per-visitor limits apply to all visitors together, and the server logs a
+  `rate_limit.shared_bucket` warning at start in production.
+
+`CHAT_DAILY_LIMIT` and `HANDOFF_DAILY_LIMIT` cap all visitors together, and failed admin sign-ins
+are capped at 30 per 15 minutes across all addresses, so neither model spend nor password guessing
+depends on the per-visitor keys alone.
 
 ## Vercel
 
@@ -34,8 +54,8 @@ there, switch storage to Postgres + pgvector (see `postgres.md`), set
   or `ADMIN_PASSWORD` and restarting does the same.
 - Serve over HTTPS; the session cookie gets `Secure` automatically when `APP_URL` is https.
 - Keep `URL_FETCH_ALLOW_PRIVATE=false`.
-- Review `RATE_LIMIT_PER_MINUTE` and `MAX_MESSAGE_CHARS` for your traffic; the limiter is
-  in-memory, so for several instances put it behind Redis with the same interface.
+- Review `RATE_LIMIT_PER_MINUTE`, `CHAT_DAILY_LIMIT` and `MAX_MESSAGE_CHARS` for your traffic;
+  the limiter is in-memory, so for several instances put it behind Redis with the same interface.
 - Back up the SQLite file (it holds conversations and tickets) with `sqlite3 app.sqlite ".backup"`.
 - Conversations contain what visitors typed. Logs are PII-redacted; set a retention policy for the
   database that matches your privacy notice.

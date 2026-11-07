@@ -63,6 +63,17 @@ describe("admin sessions can be revoked", () => {
     expect((await list(cookie)).status).toBe(401);
   });
 
+  it("caps failed sign-ins across all addresses, so rotating addresses does not buy more guesses", async () => {
+    container = testContainer({ env: { CLIENT_IP_HEADER: "cf-connecting-ip" } });
+    await container.ready;
+    const attempt = (password: string, i: number) =>
+      login(post("/api/admin/login", { email: "admin@kitebird.example", password }, { origin: APP, "cf-connecting-ip": `198.51.100.${i}` }));
+    const statuses: number[] = [];
+    for (let i = 0; i < 31; i++) statuses.push((await attempt(`guess-${i}`, i)).status);
+    expect(statuses.slice(0, 30).every((s) => s === 401)).toBe(true);
+    expect(statuses[30]).toBe(429);
+  });
+
   it("rejects a validly signed token for another account", async () => {
     container = testContainer();
     await container.ready;

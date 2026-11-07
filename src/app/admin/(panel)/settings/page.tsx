@@ -16,7 +16,18 @@ export default async function SettingsPage() {
     ["Answering", <span key="a">{provider.label} {provider.id === "demo" && <Badge tone="info">demo</Badge>}</span>],
     ["Embeddings", status ? `${status.id}${status.fallbackReason ? " (fallback)" : ""}` : "loads on first use"],
     ["Notifications", handoff.channels.map((c) => `${c.channel}${c.live ? "" : " (demo)"}`).join(", ") || "none"],
-    ["Rate limit", `${config.RATE_LIMIT_PER_MINUTE} messages per minute per visitor, ${config.HANDOFF_LIMIT_PER_HOUR} handoffs per hour`],
+    [
+      "Rate limits",
+      `${config.RATE_LIMIT_PER_MINUTE} messages per minute and ${config.HANDOFF_LIMIT_PER_HOUR} handoffs per hour per visitor; ${config.CHAT_DAILY_LIMIT} messages and ${config.HANDOFF_DAILY_LIMIT} handoffs a day in total`,
+    ],
+    [
+      "Visitor address",
+      config.CLIENT_IP_HEADER
+        ? `from the ${config.CLIENT_IP_HEADER} header`
+        : config.TRUST_PROXY_HOPS
+          ? `from X-Forwarded-For behind ${config.TRUST_PROXY_HOPS} trusted proxy hop(s)`
+          : "not trusted: no proxy configured, so all visitors share the per-visitor limits",
+    ],
     ["Message length", `${config.MAX_MESSAGE_CHARS} characters`],
     ["Prompt-injection filter", config.INJECTION_FILTER === "redact" ? "On: suspicious sentences are removed from passages" : "Off"],
     ["Global allowed origins", config.WIDGET_ALLOWED_ORIGINS.join(", ") || "none"],

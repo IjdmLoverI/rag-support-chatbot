@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ChatInputError } from "@/lib/chat/service";
 import { getContainer } from "@/lib/container";
 import { errorMessage } from "@/lib/guard/logger";
-import { clientIp, errorJson, preflight, readJson, widgetCors } from "@/lib/http/request";
+import { errorJson, preflight, readJson, widgetCors } from "@/lib/http/request";
 import { sseEvent } from "@/lib/http/sse";
 
 export const runtime = "nodejs";
@@ -34,12 +34,20 @@ export async function POST(request: Request) {
   const cors = await widgetCors(request, container, body.botId);
   if (!cors.allowed) return errorJson(403, "origin_not_allowed", "This site is not allowed to use the assistant.", cors.headers);
 
-  const ipHash = container.hashIp(clientIp(request, config.TRUST_PROXY));
+  const ipHash = container.clientKey(request);
   const limit = limits.chat.check(`chat:${ipHash}`);
   if (!limit.allowed) {
     return errorJson(429, "rate_limited", "Too many messages. Please wait a moment and try again.", {
       ...cors.headers,
       "Retry-After": String(limit.retryAfterSeconds),
+    });
+  }
+  const budget = limits.chatDaily.check("all");
+  if (!budget.allowed) {
+    logger.warn("chat.daily_limit_reached", { limit: config.CHAT_DAILY_LIMIT });
+    return errorJson(429, "busy", "The assistant is very busy right now. Please try again later or leave your email for a person.", {
+      ...cors.headers,
+      "Retry-After": String(budget.retryAfterSeconds),
     });
   }
 

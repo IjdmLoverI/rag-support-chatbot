@@ -6,6 +6,7 @@ import { SqliteRepository } from "@/lib/db/sqlite";
 import { createEmbedderProvider } from "@/lib/embeddings";
 import { createLogger, type Logger } from "@/lib/guard/logger";
 import { RateLimiter } from "@/lib/guard/rate-limit";
+import { clientIp } from "@/lib/http/request";
 import { createNotifiers, HandoffService } from "@/lib/handoff/service";
 import type { Notifier } from "@/lib/handoff/notifiers";
 import { fetchUrlDocument } from "@/lib/ingest/fetch-url";
@@ -24,7 +25,18 @@ export interface Container {
   ingestion: IngestionService;
   chat: ChatService;
   handoff: HandoffService;
-  limits: { chat: RateLimiter; handoff: RateLimiter; feedback: RateLimiter; login: RateLimiter };
+  limits: {
+    chat: RateLimiter;
+    handoff: RateLimiter;
+    feedback: RateLimiter;
+    login: RateLimiter;
+    /** All visitors together, keyed "all". */
+    chatDaily: RateLimiter;
+    handoffDaily: RateLimiter;
+    loginFailures: RateLimiter;
+  };
+  /** The rate-limit key for a request's sender (hashed, never stored raw). */
+  clientKey: (request: Request) => string;
   now: () => Date;
   hashIp: (ip: string) => string;
   ready: Promise<void>;
@@ -73,12 +85,25 @@ export function createContainer(overrides: ContainerOverrides = {}): Container {
   });
 
   const minute = 60_000;
+  const day = 24 * 60 * minute;
+  const clock = () => now().getTime();
   const limits = {
-    chat: new RateLimiter({ limit: config.RATE_LIMIT_PER_MINUTE, windowMs: minute, now: () => now().getTime() }),
-    handoff: new RateLimiter({ limit: config.HANDOFF_LIMIT_PER_HOUR, windowMs: 60 * minute, now: () => now().getTime() }),
-    feedback: new RateLimiter({ limit: 60, windowMs: minute, now: () => now().getTime() }),
-    login: new RateLimiter({ limit: 10, windowMs: 15 * minute, now: () => now().getTime() }),
+    chat: new RateLimiter({ limit: config.RATE_LIMIT_PER_MINUTE, windowMs: minute, now: clock }),
+    handoff: new RateLimiter({ limit: config.HANDOFF_LIMIT_PER_HOUR, windowMs: 60 * minute, now: clock }),
+    feedback: new RateLimiter({ limit: 60, windowMs: minute, now: clock }),
+    login: new RateLimiter({ limit: 10, windowMs: 15 * minute, now: clock }),
+    chatDaily: new RateLimiter({ limit: config.CHAT_DAILY_LIMIT, windowMs: day, now: clock }),
+    handoffDaily: new RateLimiter({ limit: config.HANDOFF_DAILY_LIMIT, windowMs: day, now: clock }),
+    // Failed sign-ins from anywhere: caps password guessing even across many addresses.
+    loginFailures: new RateLimiter({ limit: 30, windowMs: 15 * minute, now: clock }),
   };
+  const ipOptions = { trustProxyHops: config.TRUST_PROXY_HOPS, clientIpHeader: config.CLIENT_IP_HEADER };
+  const hashIp = (ip: string) => createHash("sha256").update(`${config.sessionSecret}:${ip}`).digest("hex").slice(0, 16);
+  if (config.isProduction && !config.TRUST_PROXY_HOPS && !config.CLIENT_IP_HEADER) {
+    logger.warn("rate_limit.shared_bucket", {
+      reason: "Neither TRUST_PROXY_HOPS nor CLIENT_IP_HEADER is set, so per-visitor limits apply to all visitors together.",
+    });
+  }
 
   // The default bot is created from env on first boot; later edits in the admin are kept.
   const ready = (async () => {
@@ -107,7 +132,8 @@ export function createContainer(overrides: ContainerOverrides = {}): Container {
     handoff,
     limits,
     now,
-    hashIp: (ip) => createHash("sha256").update(`${config.sessionSecret}:${ip}`).digest("hex").slice(0, 16),
+    hashIp,
+    clientKey: (request) => hashIp(clientIp(request, ipOptions)),
     ready,
   };
 }

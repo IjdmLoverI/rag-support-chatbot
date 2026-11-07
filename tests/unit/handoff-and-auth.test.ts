@@ -3,7 +3,7 @@ import { checkCredentials, checkSession, createSessionToken, readCookie, session
 import { loadConfig } from "@/lib/config";
 import type { TicketRecord } from "@/lib/db/types";
 import { decideCors } from "@/lib/http/cors";
-import { clientIp } from "@/lib/http/request";
+import { clientIp, UNTRUSTED_CLIENT } from "@/lib/http/request";
 import { EmailNotifier, formatTicketMessage, NotifyError, SlackNotifier, TelegramNotifier } from "@/lib/handoff/notifiers";
 import { createNotifiers } from "@/lib/handoff/service";
 
@@ -143,9 +143,28 @@ describe("CORS and client IP", () => {
     expect(decideCors(null, app, [])).toEqual({ allowed: true, headers: {}, origin: null });
   });
 
-  it("uses the last X-Forwarded-For hop unless a proxy is trusted", () => {
-    const req = new Request("http://x", { headers: { "x-forwarded-for": "6.6.6.6, 10.0.0.2" } });
-    expect(clientIp(req, false)).toBe("10.0.0.2");
-    expect(clientIp(req, true)).toBe("6.6.6.6");
+  const withXff = (xff: string, extra: Record<string, string> = {}) =>
+    new Request("http://x", { headers: { "x-forwarded-for": xff, ...extra } });
+
+  it("never believes X-Forwarded-For without a trusted proxy", () => {
+    // `next start` keeps a client's own header, so any entry in it may be forged.
+    expect(clientIp(withXff("203.0.113.7"), { trustProxyHops: 0 })).toBe(UNTRUSTED_CLIENT);
+    expect(clientIp(withXff("6.6.6.6, 10.0.0.2"), { trustProxyHops: 0 })).toBe(UNTRUSTED_CLIENT);
+    expect(clientIp(new Request("http://x"), { trustProxyHops: 0 })).toBe(UNTRUSTED_CLIENT);
+  });
+
+  it("takes the entry the outermost trusted proxy appended, not the client's own entries", () => {
+    // Client forged "1.1.1.1"; nginx appended the real address 198.51.100.4.
+    expect(clientIp(withXff("1.1.1.1, 198.51.100.4"), { trustProxyHops: 1 })).toBe("198.51.100.4");
+    // Two proxies: the CDN appended the client, the load balancer appended the CDN.
+    expect(clientIp(withXff("1.1.1.1, 198.51.100.4, 10.0.0.2"), { trustProxyHops: 2 })).toBe("198.51.100.4");
+    // Fewer entries than proxies: the request did not come through all of them.
+    expect(clientIp(withXff("198.51.100.4"), { trustProxyHops: 2 })).toBe(UNTRUSTED_CLIENT);
+  });
+
+  it("prefers a platform header the edge overwrites", () => {
+    const req = withXff("1.1.1.1", { "cf-connecting-ip": "198.51.100.9" });
+    expect(clientIp(req, { trustProxyHops: 1, clientIpHeader: "cf-connecting-ip" })).toBe("198.51.100.9");
+    expect(clientIp(withXff("1.1.1.1"), { trustProxyHops: 0, clientIpHeader: "cf-connecting-ip" })).toBe(UNTRUSTED_CLIENT);
   });
 });

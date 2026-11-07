@@ -2,7 +2,7 @@ import { z } from "zod";
 import { currentSessionVersion } from "@/lib/auth/guard";
 import { checkCredentials, createSessionToken, sessionCookie } from "@/lib/auth/session";
 import { getContainer } from "@/lib/container";
-import { clientIp, errorJson, json, readJson } from "@/lib/http/request";
+import { errorJson, json, readJson } from "@/lib/http/request";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,11 +16,11 @@ export async function POST(request: Request) {
   const origin = request.headers.get("origin");
   if (origin && origin !== config.appOrigin) return errorJson(403, "bad_origin", "Cross-site request blocked.");
 
-  const ipHash = container.hashIp(clientIp(request, config.TRUST_PROXY));
-  const limit = limits.login.check(`login:${ipHash}`);
-  if (!limit.allowed) {
+  const limit = limits.login.check(`login:${container.clientKey(request)}`);
+  const failures = limits.loginFailures.peek("all");
+  if (!limit.allowed || !failures.allowed) {
     return errorJson(429, "rate_limited", "Too many sign-in attempts. Try again later.", {
-      "Retry-After": String(limit.retryAfterSeconds),
+      "Retry-After": String(Math.max(limit.retryAfterSeconds, failures.retryAfterSeconds)),
     });
   }
 
@@ -36,6 +36,7 @@ export async function POST(request: Request) {
   }
 
   if (!checkCredentials(body.email, body.password, { email: config.ADMIN_EMAIL, password: config.ADMIN_PASSWORD })) {
+    limits.loginFailures.record("all");
     logger.warn("admin.login_failed", { email: body.email });
     return errorJson(401, "invalid_credentials", "Email or password is incorrect.");
   }

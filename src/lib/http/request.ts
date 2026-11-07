@@ -1,19 +1,36 @@
 import type { Container } from "@/lib/container";
 import { decideCors, type CorsDecision } from "@/lib/http/cors";
 
+export interface ClientIpOptions {
+  /** Reverse proxies in front of the app that each append the address they saw to X-Forwarded-For. */
+  trustProxyHops: number;
+  /** A header the platform's edge overwrites with the client address (cf-connecting-ip, fly-client-ip). */
+  clientIpHeader?: string;
+}
+
+/** Shared rate-limit key for requests whose sender cannot be told apart. */
+export const UNTRUSTED_CLIENT = "untrusted-client";
+
 /**
- * Route handlers do not see the socket, but the Node server appends the socket address to
- * X-Forwarded-For. Without a trusted proxy only that last hop is believed, so a client cannot
- * dodge the rate limit by sending its own header. Behind a proxy that sets the header
- * (TRUST_PROXY=true) the first entry is the real client.
+ * The address rate limits are keyed on. Route handlers never see the socket, and `next start`
+ * passes a client's own X-Forwarded-For through unchanged (it only fills the header when it is
+ * missing), so the header is believed only as far as trusted proxies wrote it: behind N proxies
+ * that append, the entry N places from the right is the address the outermost proxy saw.
+ * Without a proxy or platform header every request shares one bucket, so spoofing a header
+ * never buys a fresh limit.
  */
-export function clientIp(request: Request, trustProxy: boolean): string {
+export function clientIp(request: Request, options: ClientIpOptions): string {
+  if (options.clientIpHeader) {
+    const value = request.headers.get(options.clientIpHeader)?.split(",")[0]?.trim();
+    return value || UNTRUSTED_CLIENT;
+  }
+  if (options.trustProxyHops < 1) return UNTRUSTED_CLIENT;
   const hops = (request.headers.get("x-forwarded-for") ?? "")
     .split(",")
     .map((h) => h.trim())
     .filter(Boolean);
-  if (trustProxy) return hops[0] ?? request.headers.get("x-real-ip")?.trim() ?? "unknown";
-  return hops[hops.length - 1] ?? "unknown";
+  // Fewer entries than proxies means the request skipped one of them.
+  return hops[hops.length - options.trustProxyHops] ?? UNTRUSTED_CLIENT;
 }
 
 export function json(body: unknown, init: ResponseInit & { headers?: Record<string, string> } = {}): Response {

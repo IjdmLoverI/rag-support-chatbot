@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getContainer } from "@/lib/container";
-import { clientIp, errorJson, json, preflight, readJson, widgetCors } from "@/lib/http/request";
+import { errorJson, json, preflight, readJson, widgetCors } from "@/lib/http/request";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,12 +40,14 @@ export async function POST(request: Request) {
   if (!cors.allowed) return errorJson(403, "origin_not_allowed", "This site is not allowed to use the assistant.", cors.headers);
   if (!(await container.repo.getBot(body.botId))) return errorJson(404, "unknown_bot", "Unknown bot.", cors.headers);
 
-  const ipHash = container.hashIp(clientIp(request, container.config.TRUST_PROXY));
+  const ipHash = container.clientKey(request);
   const limit = container.limits.handoff.check(`handoff:${ipHash}`);
-  if (!limit.allowed) {
+  const daily = limit.allowed ? container.limits.handoffDaily.check("all") : null;
+  if (daily && !daily.allowed) container.logger.warn("handoff.daily_limit_reached", { limit: container.config.HANDOFF_DAILY_LIMIT });
+  if (!limit.allowed || !daily?.allowed) {
     return errorJson(429, "rate_limited", "Too many requests. Please try again later.", {
       ...cors.headers,
-      "Retry-After": String(limit.retryAfterSeconds),
+      "Retry-After": String(Math.max(limit.retryAfterSeconds, daily?.retryAfterSeconds ?? 0)),
     });
   }
 

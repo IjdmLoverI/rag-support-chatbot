@@ -107,6 +107,13 @@ describe("POST /api/chat", () => {
   });
 });
 
+/** Waits for the whole answer so the conversation is saved before the test closes the database. */
+async function drained(response: Promise<Response>): Promise<number> {
+  const r = await response;
+  await r.text();
+  return r.status;
+}
+
 describe("rate limiting", () => {
   it("returns 429 with Retry-After once the per-IP budget is spent", async () => {
     const limited = testContainer({ env: { RATE_LIMIT_PER_MINUTE: "2" } });
@@ -118,6 +125,47 @@ describe("rate limiting", () => {
     const third = await send();
     expect(third.status).toBe(429);
     expect(Number(third.headers.get("retry-after"))).toBeGreaterThan(0);
+    limited.repo.close();
+    setContainerForTests(container);
+  });
+
+  it("cannot be dodged by rotating X-Forwarded-For without a trusted proxy", async () => {
+    const limited = testContainer({ env: { RATE_LIMIT_PER_MINUTE: "2" } });
+    await withSamples(limited, ["faq.md"]);
+    const statuses: number[] = [];
+    for (let i = 1; i <= 4; i++) {
+      const headers = { origin: CUSTOMER, "x-forwarded-for": `203.0.113.${i}` };
+      statuses.push(await drained(POST(post("/api/chat", { botId: "kitebird", message: "Can I ride in the rain?" }, headers))));
+    }
+    expect(statuses).toEqual([200, 200, 429, 429]);
+    limited.repo.close();
+    setContainerForTests(container);
+  });
+
+  it("behind a trusted proxy, keys on the hop the proxy appended", async () => {
+    const limited = testContainer({ env: { RATE_LIMIT_PER_MINUTE: "2", TRUST_PROXY_HOPS: "1" } });
+    await withSamples(limited, ["faq.md"]);
+    const send = (xff: string) =>
+      drained(POST(post("/api/chat", { botId: "kitebird", message: "Can I ride in the rain?" }, { origin: CUSTOMER, "x-forwarded-for": xff })));
+    // The same visitor (198.51.100.4) with a different forged prefix on every request.
+    const forged = [];
+    for (let i = 1; i <= 3; i++) forged.push(await send(`10.9.9.${i}, 198.51.100.4`));
+    expect(forged).toEqual([200, 200, 429]);
+    // Another real visitor still has a budget of their own.
+    expect(await send("198.51.100.5")).toBe(200);
+    limited.repo.close();
+    setContainerForTests(container);
+  });
+
+  it("stops at the daily cap for all visitors together", async () => {
+    const limited = testContainer({ env: { CHAT_DAILY_LIMIT: "2", CLIENT_IP_HEADER: "cf-connecting-ip" } });
+    await withSamples(limited, ["faq.md"]);
+    const statuses: number[] = [];
+    for (let i = 1; i <= 3; i++) {
+      const headers = { origin: CUSTOMER, "cf-connecting-ip": `198.51.100.${i}` };
+      statuses.push(await drained(POST(post("/api/chat", { botId: "kitebird", message: "Can I ride in the rain?" }, headers))));
+    }
+    expect(statuses).toEqual([200, 200, 429]);
     limited.repo.close();
     setContainerForTests(container);
   });

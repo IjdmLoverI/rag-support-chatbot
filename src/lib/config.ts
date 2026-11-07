@@ -61,11 +61,20 @@ const schema = z.object({
 
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(10000).default(20),
   HANDOFF_LIMIT_PER_HOUR: z.coerce.number().int().min(1).max(10000).default(10),
+  // Caps for all visitors together, whatever addresses they come from: they bound model spend and
+  // notification volume even if per-visitor limits are dodged.
+  CHAT_DAILY_LIMIT: z.coerce.number().int().min(1).max(1_000_000).default(2000),
+  HANDOFF_DAILY_LIMIT: z.coerce.number().int().min(1).max(100_000).default(200),
   MAX_MESSAGE_CHARS: z.coerce.number().int().min(50).max(20000).default(1000),
   UPLOAD_MAX_MB: z.coerce.number().positive().max(100).default(10),
   URL_FETCH_ALLOW_PRIVATE: flag(false),
   INJECTION_FILTER: z.enum(["redact", "off"]).default("redact"),
-  TRUST_PROXY: flag(false),
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+  CLIENT_IP_HEADER: z
+    .string()
+    .regex(/^[A-Za-z0-9-]{1,64}$/, "a header name such as cf-connecting-ip")
+    .transform((v) => v.toLowerCase())
+    .optional(),
 
   NOTIFY_CHANNELS: list("slack,telegram,email"),
   SLACK_WEBHOOK_URL: optionalText,

@@ -68,8 +68,9 @@ Dark mode follows the system setting in the admin and in the widget
   they reach the model. The sample help centre includes such a planted forum post; tests check
   that the bot never repeats it.
 - PII (emails, phones, cards with a Luhn check, IBANs, SSNs, IPs) is masked in logs.
-- Per-IP rate limits (IPs are hashed, never stored), message length cap, upload size and type
-  checks by magic bytes, SSRF-safe URL fetching.
+- Per-visitor rate limits keyed on an address only trusted proxies can set (hashed, never
+  stored), daily caps for all visitors together, a global cap on failed admin sign-ins, message
+  length cap, upload size and type checks by magic bytes, SSRF-safe URL fetching.
 
 **Measured retrieval**
 - `eval/golden.json`: 26 questions with their expected source document plus 6 the docs do not
@@ -181,11 +182,13 @@ All settings are environment variables; `.env.example` lists them with defaults.
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENAI_MODEL` | empty, `gpt-5-mini` | Provider keys |
 | `EMBEDDINGS_PROVIDER` | `auto` | `auto`, `local`, `hash`, `openai` |
 | `EMBEDDINGS_MODEL`, `MODEL_CACHE_DIR`, `ALLOW_MODEL_DOWNLOAD` | MiniLM, `.cache/models`, `true` | Local model |
-| `RATE_LIMIT_PER_MINUTE`, `HANDOFF_LIMIT_PER_HOUR` | `20`, `10` | Per-IP limits |
+| `RATE_LIMIT_PER_MINUTE`, `HANDOFF_LIMIT_PER_HOUR` | `20`, `10` | Per-visitor limits |
+| `CHAT_DAILY_LIMIT`, `HANDOFF_DAILY_LIMIT` | `2000`, `200` | Caps for all visitors together (model spend, notifications) |
 | `MAX_MESSAGE_CHARS`, `UPLOAD_MAX_MB` | `1000`, `10` | Input caps |
 | `INJECTION_FILTER` | `redact` | Remove sentences that address the AI before they reach the model |
 | `URL_FETCH_ALLOW_PRIVATE` | `false` | Allow URL ingestion from private networks (local testing only) |
-| `TRUST_PROXY` | `false` | Use the first `X-Forwarded-For` hop behind a reverse proxy |
+| `TRUST_PROXY_HOPS` | `0` | Proxies in front of the app that append to `X-Forwarded-For`; the entry that many places from the right is the visitor. `0`: the header is not trusted |
+| `CLIENT_IP_HEADER` | none | A header your edge overwrites with the visitor's address (`cf-connecting-ip`, `fly-client-ip`); see `docs/deployment.md` |
 | `NOTIFY_CHANNELS` | `slack,telegram,email` | Handoff channels |
 
 ## Retrieval quality
