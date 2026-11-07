@@ -13,6 +13,9 @@ Render, Railway, Fly.io or any VPS:
 3. Set `APP_URL` to the public URL, `SESSION_SECRET` to a random 32-byte hex string, real
    `ADMIN_EMAIL` / `ADMIN_PASSWORD`, `WIDGET_ALLOWED_ORIGINS` to the customer sites, and
    `TRUST_PROXY=true` when a load balancer sets `X-Forwarded-For`.
+   A production server on a non-localhost `APP_URL` refuses to start with the example
+   `SESSION_SECRET` or demo `ADMIN_PASSWORD` from `.env.example`, a missing or shorter than
+   32-character secret, or an admin password shorter than 12 characters.
 4. Optional: `npm run model:download` once during the build so the first upload does not wait for
    the model download.
 5. Add `ANTHROPIC_API_KEY` to switch from demo mode to Claude. Add Slack / Telegram / email keys
@@ -26,7 +29,9 @@ there, switch storage to Postgres + pgvector (see `postgres.md`), set
 
 ## Hardening checklist
 
-- Change the demo admin credentials and `SESSION_SECRET`.
+- Change the demo admin credentials and `SESSION_SECRET` (the server refuses the published ones).
+- "Sign out" ends every admin session, including copies of the cookie. Changing `ADMIN_EMAIL`
+  or `ADMIN_PASSWORD` and restarting does the same.
 - Serve over HTTPS; the session cookie gets `Secure` automatically when `APP_URL` is https.
 - Keep `URL_FETCH_ALLOW_PRIVATE=false`.
 - Review `RATE_LIMIT_PER_MINUTE` and `MAX_MESSAGE_CHARS` for your traffic; the limiter is

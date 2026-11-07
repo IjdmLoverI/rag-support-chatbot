@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, FileText, Gauge, Layers, LifeBuoy, MessagesSquare, ShieldCheck } from "lucide-react";
 import { WidgetScript } from "@/components/widget-script";
+import { EXAMPLE_ADMIN_PASSWORD } from "@/lib/config";
 import { getContainer } from "@/lib/container";
 
 export const dynamic = "force-dynamic";
@@ -71,8 +72,12 @@ export default async function HomePage() {
               </Link>
             </div>
             <p className="mt-4 text-sm text-muted">
-              Demo admin sign-in is in <code className="font-mono">.env.example</code>. The chat bubble in the corner is
-              the same widget.
+              {config.ADMIN_PASSWORD === EXAMPLE_ADMIN_PASSWORD && (
+                <>
+                  Demo admin sign-in is in <code className="font-mono">.env.example</code>.{" "}
+                </>
+              )}
+              The chat bubble in the corner is the same widget.
             </p>
           </div>
           <ol className="grid gap-3 sm:grid-cols-2" aria-label="How it works">
