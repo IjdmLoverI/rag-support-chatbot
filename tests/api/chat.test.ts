@@ -59,6 +59,16 @@ describe("POST /api/chat", () => {
     expect(await container.repo.listMessages(conversationId)).toHaveLength(4);
   });
 
+  it("answers a change of topic from the new topic's docs, not the previous question's", async () => {
+    const first = await readEvents(await ask("What tyre pressure should I use on the Trail?"));
+    const conversationId = (first[0]?.data as { conversationId: string }).conversationId;
+    const second = await readEvents(await ask("How do I return my bike?", { conversationId }));
+    const meta = second[0]?.data as { sources: { title: string }[] };
+    expect(meta.sources[0]?.title).toMatch(/return/i);
+    const done = second.at(-1)?.data as { answered: boolean; text: string };
+    expect(done.text).not.toMatch(/psi|pressure washer/i);
+  });
+
   it("says so and suggests a handoff when the docs do not cover the question", async () => {
     const events = await readEvents(await ask("Do you sell electric skateboards?"));
     expect((events[0]?.data as { mode: string }).mode).toBe("none");

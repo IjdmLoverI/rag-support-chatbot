@@ -65,9 +65,25 @@ const REFUSAL_TEXT =
 const FAILURE_TEXT =
   "Sorry, I'm having trouble answering right now. Leave your email and a person from our support team will follow up.";
 
-/** Short follow-ups ("and the Fold?") borrow the previous question so retrieval has context. */
+const CONTINUATION = /^\s*(and|but|also|or|so|then|what about|how about|same (for|with))\b/i;
+// "there" and "that" are left out: "is there a warranty?" and "is it true that..." stand alone.
+const ANAPHOR = /\b(it|its|this|these|those|they|them|one|ones)\b/i;
+
+/**
+ * True when a message leans on the previous question: it opens like a continuation ("and on the
+ * Fold?", "what about the Trail?"), has no topic words at all ("why?"), or points back with a
+ * pronoun and has little of its own ("how long does it take?"). Ordinary short questions such as
+ * "How do I return my bike?" stand alone; borrowing for them pulls in passages for the old topic.
+ */
+export function isFollowUp(message: string): boolean {
+  if (CONTINUATION.test(message)) return true;
+  const terms = tokenize(message).length;
+  return terms === 0 || (terms <= 2 && ANAPHOR.test(message));
+}
+
+/** Follow-ups borrow the previous question so retrieval has context; anything else is searched as asked. */
 export function retrievalQuery(message: string, history: ChatTurn[]): string {
-  if (tokenize(message).length >= 4) return message;
+  if (!isFollowUp(message)) return message;
   const previous = [...history].reverse().find((t) => t.role === "user");
   return previous ? `${previous.content} ${message}` : message;
 }
