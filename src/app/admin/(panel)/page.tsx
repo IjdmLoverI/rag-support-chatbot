@@ -48,7 +48,7 @@ export default async function AnalyticsPage() {
         </h2>
         <p className="mb-4 text-sm text-muted">Answered from the help centre versus questions the docs did not cover.</p>
         <QuestionsChart
-          data={a.daily.map((d) => ({ day: d.day, answered: Math.max(0, d.questions - d.unanswered), unanswered: d.unanswered }))}
+          data={a.daily.map((d) => ({ day: d.day, answered: d.answered, unanswered: d.unanswered }))}
         />
       </section>
 

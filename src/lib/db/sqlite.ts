@@ -616,6 +616,9 @@ export class SqliteRepository implements Repository {
     const unByDay = perDay(
       "SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM messages WHERE role = 'assistant' AND answered = 0 AND created_at >= ? GROUP BY day",
     );
+    const ansByDay = perDay(
+      "SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM messages WHERE role = 'assistant' AND answered = 1 AND created_at >= ? GROUP BY day",
+    );
     const start = new Date(`${sinceIso.slice(0, 10)}T00:00:00.000Z`);
     const daily = Array.from({ length: days }, (_, i) => {
       const day = new Date(start.getTime() + i * 86_400_000).toISOString().slice(0, 10);
@@ -623,6 +626,7 @@ export class SqliteRepository implements Repository {
         day,
         conversations: convByDay.get(day) ?? 0,
         questions: qByDay.get(day) ?? 0,
+        answered: ansByDay.get(day) ?? 0,
         unanswered: unByDay.get(day) ?? 0,
       };
     });

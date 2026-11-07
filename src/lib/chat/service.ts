@@ -87,6 +87,11 @@ export function retrievalQuery(message: string, history: ChatTurn[]): string {
   return previous ? `${previous.content} ${message}` : message;
 }
 
+function citationFor(n: number, sources: SourceRef[]): Citation {
+  const s = sources[n - 1] as SourceRef;
+  return { n, chunkId: s.chunkId, documentId: s.documentId, title: s.title, section: s.section };
+}
+
 function* words(text: string): Generator<string> {
   for (const piece of text.match(/\S+\s*/g) ?? []) yield piece;
 }
@@ -171,11 +176,11 @@ export class ChatService {
 
     let answered = gate;
     let text = "";
+    let pending = "";
+    let decided = false;
     let failure: string | null = null;
 
     if (answered) {
-      let pending = "";
-      let decided = false;
       try {
         for await (const event of provider.stream({
           question: input.message,
@@ -214,14 +219,27 @@ export class ChatService {
           if (text) yield { type: "delta", text };
         }
       } catch (error) {
-        answered = false;
-        failure = error instanceof ProviderRefusalError ? REFUSAL_TEXT : FAILURE_TEXT;
-        logger.error("chat.provider_error", {
-          conversationId: conversation.id,
-          provider: provider.id,
-          error: errorMessage(error),
-        });
+        // A client that went away aborts the provider call; that is not a provider failure.
+        if (!input.signal?.aborted) {
+          answered = false;
+          failure = error instanceof ProviderRefusalError ? REFUSAL_TEXT : FAILURE_TEXT;
+          logger.error("chat.provider_error", {
+            conversationId: conversation.id,
+            provider: provider.id,
+            error: errorMessage(error),
+          });
+        }
       }
+    }
+
+    if (input.signal?.aborted) {
+      // Nobody is listening any more. Keep what was written, marked as neither answered nor
+      // unanswered, so analytics count it in neither and the transcript shows it was cut off.
+      const partial = parseCitations((decided ? text : pending).trim(), sources.length);
+      const citations = partial.used.map((n) => citationFor(n, sources));
+      await this.saveAssistant(assistantId, conversation.id, userMessageId, partial.text, null, mode, citations, retrieval, started);
+      logger.info("chat.abandoned", { conversationId: conversation.id, mode, chars: partial.text.length, ms: Date.now() - started });
+      return;
     }
 
     if (failure) {
@@ -236,12 +254,7 @@ export class ChatService {
     }
 
     const parsed = parseCitations(text, sources.length);
-    const citations: Citation[] = answered
-      ? parsed.used.map((n) => {
-          const s = sources[n - 1] as SourceRef;
-          return { n, chunkId: s.chunkId, documentId: s.documentId, title: s.title, section: s.section };
-        })
-      : [];
+    const citations: Citation[] = answered ? parsed.used.map((n) => citationFor(n, sources)) : [];
     const finalText = answered ? parsed.text : text.trim();
 
     await this.saveAssistant(assistantId, conversation.id, userMessageId, finalText, answered, mode, citations, retrieval, started);
@@ -263,7 +276,8 @@ export class ChatService {
     conversationId: string,
     replyTo: string,
     content: string,
-    answered: boolean,
+    /** null: the visitor left before the answer finished. */
+    answered: boolean | null,
     mode: AnswerMode,
     citations: Citation[],
     retrieval: Awaited<ReturnType<HybridRetriever["search"]>>,

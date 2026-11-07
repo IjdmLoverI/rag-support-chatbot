@@ -153,6 +153,7 @@ export interface DailyPoint {
   day: string;
   conversations: number;
   questions: number;
+  answered: number;
   unanswered: number;
 }
 

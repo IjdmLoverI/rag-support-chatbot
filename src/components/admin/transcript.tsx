@@ -31,6 +31,7 @@ export function Transcript({ messages }: { messages: MessageRecord[] }) {
               <>
                 {m.mode && <Badge>{MODE_LABEL[m.mode] ?? m.mode}</Badge>}
                 {m.answered === false && <Badge tone="warn">Not answered</Badge>}
+                {m.answered === null && <Badge>Visitor left before the answer finished</Badge>}
                 {m.latencyMs !== null && <span>{m.latencyMs} ms</span>}
                 {m.feedback === 1 && (
                   <Badge tone="ok">
