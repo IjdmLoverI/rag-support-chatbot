@@ -1,0 +1,28 @@
+# dependencies
+node_modules/
+
+# build output
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+public/widget.js
+
+# local data, uploads and model cache
+.data/
+.cache/
+
+# test output
+test-results/
+playwright-report/
+blob-report/
+coverage/
+
+# env files (only the example is committed)
+.env
+.env.*
+!.env.example
+
+# misc
+.DS_Store
+*.log
