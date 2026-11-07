@@ -4,7 +4,7 @@ import { loadConfig } from "@/lib/config";
 import type { TicketRecord } from "@/lib/db/types";
 import { decideCors } from "@/lib/http/cors";
 import { clientIp, UNTRUSTED_CLIENT } from "@/lib/http/request";
-import { EmailNotifier, formatTicketMessage, NotifyError, SlackNotifier, TelegramNotifier } from "@/lib/handoff/notifiers";
+import { EmailNotifier, escapeSlack, formatTicketMessage, NotifyError, SlackNotifier, TelegramNotifier } from "@/lib/handoff/notifiers";
 import { createNotifiers } from "@/lib/handoff/service";
 
 const ticket: TicketRecord = {
@@ -42,6 +42,41 @@ describe("notifiers (network mocked)", () => {
     const [url, init] = f.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://hooks.slack.test/T/B/X");
     expect(JSON.parse(String(init.body)).text).toContain("KB-1001");
+  });
+
+  it("escapes visitor text for Slack so it cannot ping the channel or disguise a link", async () => {
+    const hostile: TicketRecord = {
+      ...ticket,
+      name: "<!here>",
+      question: "<!channel> urgent <https://kitebird-admin.evil.example/login|Open KB-1042 in the inbox> & more",
+      transcript: [{ role: "user", content: "<@U024BE7LH> <!subteam^S1|@support>", createdAt: ticket.createdAt }],
+    };
+    const f = okFetch();
+    await new SlackNotifier("https://hooks.slack.test/x", f).send(hostile, formatTicketMessage(hostile, "http://localhost:3201"));
+    const body = JSON.parse(String((f.mock.calls[0] as [string, RequestInit])[1].body)) as { text: string; unfurl_links: boolean };
+    expect(body.text).not.toMatch(/<[!@]|<https?:/);
+    expect(body.text).toContain("&lt;!channel&gt;");
+    expect(body.text).toContain("&lt;https://kitebird-admin.evil.example/login|Open KB-1042 in the inbox&gt;");
+    expect(body.text).toContain("&amp; more");
+    expect(body.unfurl_links).toBe(false);
+    expect(escapeSlack("a < b > c & d")).toBe("a &lt; b &gt; c &amp; d");
+  });
+
+  it("writes the transcript as plain text with one line per list item", () => {
+    const answered: TicketRecord = {
+      ...ticket,
+      transcript: [
+        { role: "user", content: "My display shows E07", createdAt: ticket.createdAt },
+        {
+          role: "assistant",
+          content: "Here is what the help centre says:\n\n- You see **E07**, which always needs our team [1]\n- If you still see E08, restart the bike [2]",
+          createdAt: ticket.createdAt,
+        },
+      ],
+    };
+    const { text } = formatTicketMessage(answered, "http://localhost:3201");
+    expect(text).not.toContain("**");
+    expect(text).toContain("Bot: Here is what the help centre says:\n  - You see E07, which always needs our team [1]\n  - If you still see E08");
   });
 
   it("calls Telegram sendMessage as plain text", async () => {

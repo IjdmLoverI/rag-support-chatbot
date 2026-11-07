@@ -1,4 +1,5 @@
 import type { NotifyChannel, TicketRecord } from "@/lib/db/types";
+import { plainText, truncate } from "@/lib/format";
 
 export interface TicketMessage {
   subject: string;
@@ -14,10 +15,20 @@ export interface Notifier {
 
 export class NotifyError extends Error {}
 
+/** One transcript turn as plain text: Markdown removed, list items on their own indented lines. */
+function transcriptLine(role: "user" | "assistant", content: string): string {
+  const lines = truncate(plainText(content), 600)
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const [first = "", ...rest] = lines;
+  return [`${role === "user" ? "Customer" : "Bot"}: ${first}`, ...rest.map((l) => `  ${l}`)].join("\n");
+}
+
 export function formatTicketMessage(ticket: TicketRecord, appUrl: string): TicketMessage {
   const recent = ticket.transcript
     .slice(-6)
-    .map((l) => `${l.role === "user" ? "Customer" : "Bot"}: ${l.content.replace(/\s+/g, " ").slice(0, 280)}`)
+    .map((l) => transcriptLine(l.role, l.content))
     .join("\n");
   const lines = [
     `New handoff ${ticket.ref} from ${ticket.name ? `${ticket.name} <${ticket.email}>` : ticket.email}`,
@@ -36,6 +47,14 @@ async function expectOk(response: Response, channel: string): Promise<void> {
   }
 }
 
+/**
+ * Slack reads <!channel>, <@user> and <url|label> in message text as mentions and links. Visitors
+ * write the ticket text, so the three control characters are escaped as Slack documents.
+ */
+export function escapeSlack(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 export class SlackNotifier implements Notifier {
   readonly channel = "slack" as const;
   readonly live = true;
@@ -48,7 +67,11 @@ export class SlackNotifier implements Notifier {
     const response = await this.fetchImpl(this.webhookUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text: `*${message.subject}*\n${message.text}` }),
+      body: JSON.stringify({
+        text: `*${escapeSlack(message.subject)}*\n${escapeSlack(message.text)}`,
+        unfurl_links: false,
+        unfurl_media: false,
+      }),
     });
     await expectOk(response, "Slack");
   }
