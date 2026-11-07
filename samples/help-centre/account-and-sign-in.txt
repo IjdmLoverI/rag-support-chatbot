@@ -1,0 +1,63 @@
+Account and sign-in
+===================
+
+This article explains how to sign in to your Kitebird account, reset a password, turn on extra security and delete your account. Your account works on the website and in the Kitebird Ride app.
+
+Signing in
+----------
+
+You can sign in in two ways:
+
+* Email and password. Enter the email you used when you ordered and your password.
+* Magic link. Enter your email and choose "Email me a link". We send a one-time link that signs you in without a password. Open it on the same device.
+
+If you do not have an account yet, one is created automatically when you place your first order, or you can create one in the app.
+
+Resetting your password
+-----------------------
+
+1. On the sign-in page, choose "Forgot password".
+2. Enter your email address.
+3. Open the email we send you and click the reset link.
+4. Choose a new password with at least 12 characters.
+
+The password reset link is valid for 30 minutes. After that you need to request a new one. If the email does not arrive, check your spam folder and make sure you typed the correct address. For security, we show the same message whether or not an account exists for that address.
+
+2-step verification
+-------------------
+
+We recommend turning on 2-step verification. After you enter your password, you will also be asked for a six-digit code from an authenticator app.
+
+To turn it on:
+
+1. Go to Settings > Security.
+2. Choose "Set up 2-step verification".
+3. Scan the QR code with your authenticator app.
+4. Enter the code the app shows to confirm.
+5. Save the recovery codes in a safe place.
+
+Staying safe
+------------
+
+Kitebird staff will NEVER ask for your password or full card number. This applies to email, chat, phone calls and social media. If someone asks for these details, do not answer and report the message to support@kitebird.example. Our emails link only to kitebird.example addresses and to help.kitebird.example.
+
+Other tips:
+
+* Use a unique password that you do not use anywhere else.
+* Do not share your sign-in link with other people.
+* Sign out on shared computers.
+
+Changing your email address
+---------------------------
+
+Go to Settings > Account, enter the new address and confirm it using the code we send to the new inbox. Your orders and bikes stay linked to your account.
+
+Deleting your account
+---------------------
+
+You can delete your account at any time in Settings > Privacy. Ride data is deleted within 30 days. Deleting the account does not cancel active orders, financing agreements or a Care+ subscription, so cancel those first. Warranty claims need proof of purchase, which you can download before deleting.
+
+Getting help
+------------
+
+If you cannot sign in, email support@kitebird.example. Support is available Monday to Friday 8:00 to 18:00 and Saturday 9:00 to 14:00 (Pacific Time).
