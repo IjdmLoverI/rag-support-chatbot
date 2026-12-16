@@ -1,6 +1,7 @@
 import type { Repository } from "@/lib/db/repository";
 import type { SearchableChunk } from "@/lib/db/types";
 import type { Embedder } from "@/lib/embeddings/types";
+import { INJECTION_FLAG, REDACTED_INSTRUCTION, redactInjectedSentences } from "@/lib/guard/injection";
 import { Bm25Index } from "@/lib/search/bm25";
 import { indexText, sectionLabel } from "@/lib/search/chunk-text";
 import { reciprocalRankFusion } from "@/lib/search/rrf";
@@ -56,6 +57,17 @@ interface IndexState {
 }
 
 /**
+ * The text keyword search and the coverage check see. Sentences flagged as addressed to an AI are
+ * left out: they are never quoted or shown to the model, so they must not make a question look
+ * covered ("is there a free lifetime battery?" matching only a planted forum post) or pull their
+ * chunk up the ranking.
+ */
+export function searchableText(chunk: Pick<SearchableChunk, "text" | "flags">): string {
+  if (!chunk.flags.includes(INJECTION_FLAG)) return chunk.text;
+  return redactInjectedSentences(chunk.text).split(REDACTED_INSTRUCTION).join(" ");
+}
+
+/**
  * Two signals decide whether the docs cover a question: lexical coverage (share of the query's
  * IDF weight found in the top passages) and the best cosine similarity, whose scale depends on
  * the embedder (`threshold`). Calibrated on eval/golden.json, including its unanswerable set.
@@ -72,7 +84,7 @@ export function judgeConfidence(
     (coverage >= 0.6 ||
       cos >= threshold + 0.18 ||
       (cos >= threshold && coverage >= 0.3) ||
-      (coverage >= 0.5 && cos >= threshold - 0.09));
+      (coverage >= 0.5 && cos >= threshold - 0.03));
   const relevant = hasPassages && (answerable || coverage >= 0.3 || cos >= threshold - 0.07);
   return { coverage, topCosine, answerable, relevant };
 }
@@ -94,7 +106,7 @@ export class HybridRetriever {
       const chunks = new Map(all.map((c) => [c.id, c]));
       const terms = new Map<string, Set<string>>();
       const docs = all.map((c) => {
-        const tokens = tokenize(indexText(c.documentTitle, c.headingPath, c.text));
+        const tokens = tokenize(indexText(c.documentTitle, c.headingPath, searchableText(c)));
         terms.set(c.id, new Set(tokens));
         return { id: c.id, tokens };
       });

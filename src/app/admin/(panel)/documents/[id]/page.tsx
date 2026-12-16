@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { AlertTriangle, ArrowLeft } from "lucide-react";
 import { ChunkText } from "@/components/chunk-text";
 import { Badge, PageHeader } from "@/components/admin/ui";
-import { getContainer } from "@/lib/container";
+import { adminPageContainer } from "@/lib/auth/guard";
 import { INJECTION_FLAG } from "@/lib/guard/injection";
 import { formatBytes, formatDateTime } from "@/lib/format";
 
@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Document" };
 
 export default async function DocumentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { repo } = await getContainer();
+  const { repo } = await adminPageContainer();
   const doc = await repo.getDocument(id);
   if (!doc) notFound();
   const chunks = await repo.listChunks(id);

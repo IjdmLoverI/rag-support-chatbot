@@ -1,4 +1,4 @@
-import { createSessionToken, SESSION_COOKIE } from "@/lib/auth/session";
+import { createSessionToken, SESSION_COOKIE, sessionVersion } from "@/lib/auth/session";
 import { SseParser } from "@/lib/http/sse";
 import { TEST_ENV } from "../support/container";
 
@@ -19,13 +19,20 @@ export async function readEvents(response: Response): Promise<{ event: string; d
   return events.map((e) => ({ event: e.event, data: JSON.parse(e.data) as Record<string, unknown> }));
 }
 
-export function adminCookie(): string {
-  return `${SESSION_COOKIE}=${createSessionToken(TEST_ENV.ADMIN_EMAIL, TEST_ENV.SESSION_SECRET, Date.now())}`;
+/** A session cookie as the login route would issue it for the test admin (session epoch 0). */
+export function adminCookie(options: { epoch?: number; email?: string; password?: string } = {}): string {
+  const email = options.email ?? TEST_ENV.ADMIN_EMAIL;
+  const version = sessionVersion(
+    TEST_ENV.SESSION_SECRET,
+    { email, password: options.password ?? TEST_ENV.ADMIN_PASSWORD },
+    options.epoch ?? 0,
+  );
+  return `${SESSION_COOKIE}=${createSessionToken(email, TEST_ENV.SESSION_SECRET, Date.now(), version)}`;
 }
 
-export function adminRequest(path: string, init: RequestInit = {}): Request {
+export function adminRequest(path: string, init: RequestInit = {}, cookie = adminCookie()): Request {
   const headers = new Headers(init.headers);
-  headers.set("cookie", adminCookie());
+  headers.set("cookie", cookie);
   headers.set("origin", APP);
   return new Request(`${APP}${path}`, { ...init, headers });
 }

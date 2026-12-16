@@ -16,7 +16,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!doc) return errorJson(404, "not_found", "Document not found.");
   if (!doc.url) return errorJson(400, "not_a_url", "Only documents added from a URL can be refreshed.");
   try {
-    return json({ ok: true, document: await ingestion.refreshUrl(id) }, { status: 202 });
+    const result = await ingestion.refreshUrl(id);
+    if (!result) return errorJson(404, "not_found", "Document not found.");
+    const message = result.changed ? "Fetched a new version; re-indexing it now." : "The page has not changed since the last fetch.";
+    return json({ ok: true, changed: result.changed, message, document: result.document }, { status: result.changed ? 202 : 200 });
   } catch (error) {
     return errorJson(422, "fetch_failed", errorMessage(error));
   }

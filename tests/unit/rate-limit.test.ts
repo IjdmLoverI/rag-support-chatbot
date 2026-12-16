@@ -30,6 +30,15 @@ describe("RateLimiter", () => {
     expect(limiter.check("a").allowed).toBe(false);
   });
 
+  it("peeks without counting and records outcomes separately", () => {
+    const limiter = new RateLimiter({ limit: 2, windowMs: 1000, now: () => 0 });
+    expect(limiter.peek("f").allowed).toBe(true);
+    limiter.record("f");
+    limiter.record("f");
+    expect(limiter.peek("f").allowed).toBe(false);
+    expect(limiter.peek("g").remaining).toBe(2);
+  });
+
   it("reports remaining requests", () => {
     const limiter = new RateLimiter({ limit: 5, windowMs: 1000, now: () => 0 });
     expect(limiter.check("x").remaining).toBe(4);

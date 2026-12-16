@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Transcript } from "@/components/admin/transcript";
 import { PageHeader } from "@/components/admin/ui";
-import { getContainer } from "@/lib/container";
+import { adminPageContainer } from "@/lib/auth/guard";
 import { formatDateTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Conversation" };
 
 export default async function ConversationPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { repo } = await getContainer();
+  const { repo } = await adminPageContainer();
   const conversation = await repo.getConversation(id);
   if (!conversation) notFound();
   const messages = await repo.listMessages(id);

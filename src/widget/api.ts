@@ -31,7 +31,6 @@ export interface Citation {
 export type StreamEvent =
   | { type: "meta"; conversationId: string; messageId: string; mode: string; modeLabel: string; sources: Source[] }
   | { type: "delta"; text: string }
-  | { type: "reset" }
   | { type: "done"; answered: boolean; text: string; citations: Citation[]; handoffSuggested: boolean }
   | { type: "error"; message: string; handoffSuggested: boolean };
 

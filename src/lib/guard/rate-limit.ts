@@ -28,13 +28,22 @@ export class RateLimiter {
     this.now = options.now ?? Date.now;
   }
 
+  /** Counts a request and says whether it fits in the window. */
   check(key: string): RateLimitResult {
+    const result = this.peek(key);
+    if (result.allowed) this.record(key);
+    return { ...result, remaining: Math.max(0, result.remaining - (result.allowed ? 1 : 0)) };
+  }
+
+  /** Whether one more event would fit, without counting anything. */
+  peek(key: string): RateLimitResult {
     const now = this.now();
     this.sweep(now);
     const since = now - this.windowMs;
     const list = (this.hits.get(key) ?? []).filter((t) => t > since);
+    if (list.length) this.hits.set(key, list);
+    else this.hits.delete(key);
     if (list.length >= this.limit) {
-      this.hits.set(key, list);
       const oldest = list[0] as number;
       return {
         allowed: false,
@@ -42,9 +51,14 @@ export class RateLimiter {
         retryAfterSeconds: Math.max(1, Math.ceil((oldest + this.windowMs - now) / 1000)),
       };
     }
-    list.push(now);
-    this.hits.set(key, list);
     return { allowed: true, remaining: this.limit - list.length, retryAfterSeconds: 0 };
+  }
+
+  /** Counts an event (for limits on outcomes, such as failed sign-ins). */
+  record(key: string): void {
+    const list = this.hits.get(key) ?? [];
+    list.push(this.now());
+    this.hits.set(key, list);
   }
 
   private sweep(now: number): void {

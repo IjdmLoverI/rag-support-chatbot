@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -133,6 +133,17 @@ const MIGRATIONS: string[] = [
 ];
 
 type Row = Record<string, unknown>;
+
+/**
+ * Chunk ids come from the document and the passage text (plus a counter for repeated text), so
+ * re-indexing, switching the embedder or refreshing an unchanged page keeps every citation link
+ * working. UUID-shaped (version 8) so they fit wherever ids are validated as UUIDs.
+ */
+export function stableChunkId(documentId: string, text: string, occurrence: number): string {
+  const h = createHash("sha256").update(`${documentId}\u0000${occurrence}\u0000${text}`).digest("hex");
+  const variant = ((Number.parseInt(h[16] as string, 16) & 0x3) | 0x8).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 
 const json = <T>(value: unknown, fallback: T): T => {
   if (typeof value !== "string") return fallback;
@@ -356,6 +367,8 @@ export class SqliteRepository implements Repository {
       embeddingModel: "embedding_model",
       indexedAt: "indexed_at",
       updatedAt: "updated_at",
+      contentHash: "content_hash",
+      sizeBytes: "size_bytes",
     };
     const sets: string[] = [];
     const values: Record<string, unknown> = { id };
@@ -381,11 +394,14 @@ export class SqliteRepository implements Repository {
       `INSERT INTO chunks (id, document_id, ordinal, heading_path, text, token_count, embedding, embedding_model, flags)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
+    const seen = new Map<string, number>();
     this.db.transaction(() => {
       this.db.prepare("DELETE FROM chunks WHERE document_id = ?").run(documentId);
       for (const c of chunks) {
+        const occurrence = seen.get(c.text) ?? 0;
+        seen.set(c.text, occurrence + 1);
         insert.run(
-          randomUUID(),
+          stableChunkId(documentId, c.text, occurrence),
           documentId,
           c.ordinal,
           JSON.stringify(c.headingPath),
@@ -420,6 +436,20 @@ export class SqliteRepository implements Repository {
   async getIndexVersion(): Promise<number> {
     const row = this.db.prepare("SELECT value FROM meta WHERE key = 'index_version'").get() as { value: number };
     return row.value;
+  }
+
+  async getSessionEpoch(): Promise<number> {
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'session_epoch'").get() as { value: number } | undefined;
+    return row?.value ?? 0;
+  }
+
+  async bumpSessionEpoch(): Promise<number> {
+    this.db
+      .prepare(
+        "INSERT INTO meta (key, value) VALUES ('session_epoch', 1) ON CONFLICT(key) DO UPDATE SET value = value + 1",
+      )
+      .run();
+    return this.getSessionEpoch();
   }
 
   async getBot(id: string): Promise<BotRecord | null> {
@@ -602,6 +632,9 @@ export class SqliteRepository implements Repository {
     const unByDay = perDay(
       "SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM messages WHERE role = 'assistant' AND answered = 0 AND created_at >= ? GROUP BY day",
     );
+    const ansByDay = perDay(
+      "SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM messages WHERE role = 'assistant' AND answered = 1 AND created_at >= ? GROUP BY day",
+    );
     const start = new Date(`${sinceIso.slice(0, 10)}T00:00:00.000Z`);
     const daily = Array.from({ length: days }, (_, i) => {
       const day = new Date(start.getTime() + i * 86_400_000).toISOString().slice(0, 10);
@@ -609,6 +642,7 @@ export class SqliteRepository implements Repository {
         day,
         conversations: convByDay.get(day) ?? 0,
         questions: qByDay.get(day) ?? 0,
+        answered: ansByDay.get(day) ?? 0,
         unanswered: unByDay.get(day) ?? 0,
       };
     });

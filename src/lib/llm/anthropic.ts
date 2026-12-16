@@ -56,11 +56,11 @@ export class AnthropicProvider implements AnswerProvider {
       { signal: request.signal },
     );
 
+    // With server-side fallbacks a `fallback` content block marks where the fallback model took
+    // over. Text streamed before it stays valid: the fallback model continues from it, so the
+    // block is skipped and the text is passed through as one answer.
     for await (const event of stream) {
-      if (event.type === "content_block_start" && event.content_block.type === "fallback") {
-        // The first model declined mid-answer and the fallback model starts over.
-        yield { type: "reset" };
-      } else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+      if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
         yield { type: "text", text: event.delta.text };
       }
     }

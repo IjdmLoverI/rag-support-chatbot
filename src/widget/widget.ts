@@ -58,6 +58,8 @@ export class ChatWidget {
   private savedOverflow: string | null = null;
   /** Bumped by "new conversation" so a stream that was cut off cannot write into the new one. */
   private generation = 0;
+  /** The bot message still streaming; a re-rendered log (after the handoff view) takes it along. */
+  private streaming: HTMLElement | null = null;
 
   constructor(
     private readonly options: WidgetOptions,
@@ -271,6 +273,7 @@ export class ChatWidget {
       this.log.append(list);
     }
     this.state.messages.forEach((m) => this.log.append(this.messageElement(m)));
+    if (this.streaming) this.log.append(this.streaming);
     this.scrollToEnd();
   }
 
@@ -387,6 +390,7 @@ export class ChatWidget {
     const bubble = h("div", { class: "bubble" }, h("span", { class: "typing", role: "status", "aria-label": "Assistant is typing" }, h("span"), h("span"), h("span")));
     const el = h("div", { class: "msg bot" }, bubble);
     this.log.append(el);
+    this.streaming = el;
     this.scrollToEnd();
     this.setBusy(true);
     this.abort = new AbortController();
@@ -403,9 +407,6 @@ export class ChatWidget {
           bot.text += event.text;
           renderAnswer(bubble, bot.text, bot.sources ?? []);
           this.scrollToEnd();
-        } else if (event.type === "reset") {
-          bot.text = "";
-          renderAnswer(bubble, "", []);
         } else if (event.type === "done") {
           bot.text = event.text;
           bot.answered = event.answered;
@@ -425,6 +426,7 @@ export class ChatWidget {
           : "Sorry, the connection was interrupted. Please try again, or leave your email for a person to follow up.";
     } finally {
       this.abort = null;
+      if (this.streaming === el) this.streaming = null;
     }
 
     if (generation !== this.generation) {
@@ -433,7 +435,8 @@ export class ChatWidget {
     }
     this.state.messages.push(bot);
     this.store.save(this.state);
-    el.replaceWith(this.messageElement(bot));
+    // While the handoff view is open the log is not on screen; it is rebuilt from state on return.
+    if (el.isConnected) el.replaceWith(this.messageElement(bot));
     this.setBusy(false);
     this.scrollToEnd();
     this.announce(`${this.botName}: ${bot.text.replace(/\[\d+\]/g, "").slice(0, 300)}`);
@@ -443,6 +446,7 @@ export class ChatWidget {
   private reset(): void {
     this.generation++;
     this.abort?.abort();
+    this.streaming = null;
     this.state.conversationId = null;
     this.state.messages = [];
     this.store.clear();

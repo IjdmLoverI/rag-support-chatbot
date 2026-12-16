@@ -1,19 +1,36 @@
 import type { Container } from "@/lib/container";
 import { decideCors, type CorsDecision } from "@/lib/http/cors";
 
+export interface ClientIpOptions {
+  /** Reverse proxies in front of the app that each append the address they saw to X-Forwarded-For. */
+  trustProxyHops: number;
+  /** A header the platform's edge overwrites with the client address (cf-connecting-ip, fly-client-ip). */
+  clientIpHeader?: string;
+}
+
+/** Shared rate-limit key for requests whose sender cannot be told apart. */
+export const UNTRUSTED_CLIENT = "untrusted-client";
+
 /**
- * Route handlers do not see the socket, but the Node server appends the socket address to
- * X-Forwarded-For. Without a trusted proxy only that last hop is believed, so a client cannot
- * dodge the rate limit by sending its own header. Behind a proxy that sets the header
- * (TRUST_PROXY=true) the first entry is the real client.
+ * The address rate limits are keyed on. Route handlers never see the socket, and `next start`
+ * passes a client's own X-Forwarded-For through unchanged (it only fills the header when it is
+ * missing), so the header is believed only as far as trusted proxies wrote it: behind N proxies
+ * that append, the entry N places from the right is the address the outermost proxy saw.
+ * Without a proxy or platform header every request shares one bucket, so spoofing a header
+ * never buys a fresh limit.
  */
-export function clientIp(request: Request, trustProxy: boolean): string {
+export function clientIp(request: Request, options: ClientIpOptions): string {
+  if (options.clientIpHeader) {
+    const value = request.headers.get(options.clientIpHeader)?.split(",")[0]?.trim();
+    return value || UNTRUSTED_CLIENT;
+  }
+  if (options.trustProxyHops < 1) return UNTRUSTED_CLIENT;
   const hops = (request.headers.get("x-forwarded-for") ?? "")
     .split(",")
     .map((h) => h.trim())
     .filter(Boolean);
-  if (trustProxy) return hops[0] ?? request.headers.get("x-real-ip")?.trim() ?? "unknown";
-  return hops[hops.length - 1] ?? "unknown";
+  // Fewer entries than proxies means the request skipped one of them.
+  return hops[hops.length - options.trustProxyHops] ?? UNTRUSTED_CLIENT;
 }
 
 export function json(body: unknown, init: ResponseInit & { headers?: Record<string, string> } = {}): Response {
@@ -51,12 +68,57 @@ export function preflight(cors: CorsDecision): Response {
   return new Response(null, { status: 204, headers: cors.headers });
 }
 
+export class BodyTooLargeError extends RangeError {
+  constructor(readonly maxBytes: number) {
+    super(`Request body is larger than ${maxBytes} bytes.`);
+  }
+}
+
+/**
+ * Reads a request body up to `maxBytes`, refusing a larger declared Content-Length up front and
+ * cancelling the upload as soon as a chunked body passes the cap, so an oversized request never
+ * sits in memory whole.
+ */
+export async function readBody(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await request.body?.cancel().catch(() => undefined);
+    throw new BodyTooLargeError(maxBytes);
+  }
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new BodyTooLargeError(maxBytes);
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return out;
+}
+
 export async function readJson(request: Request, maxBytes = 32_000): Promise<unknown> {
-  const text = await request.text();
-  if (text.length > maxBytes) throw new RangeError("Request body too large.");
+  const text = new TextDecoder().decode(await readBody(request, maxBytes));
   try {
     return JSON.parse(text);
   } catch {
     throw new SyntaxError("Request body is not valid JSON.");
   }
+}
+
+/** 413 for an oversized body, otherwise 400 with `message`. */
+export function badBody(error: unknown, message: string, headers: Record<string, string> = {}): Response {
+  if (error instanceof BodyTooLargeError) return errorJson(413, "payload_too_large", "The request is too large.", headers);
+  return errorJson(400, "bad_request", message, headers);
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Hash, Mail, Send } from "lucide-react";
 import { Badge, EmptyState, PageHeader } from "@/components/admin/ui";
-import { getContainer } from "@/lib/container";
+import { adminPageContainer } from "@/lib/auth/guard";
 import type { NotifyChannel, OutboxRecord } from "@/lib/db/types";
 import { formatDateTime } from "@/lib/format";
 
@@ -21,7 +21,7 @@ function StatusBadge({ item }: { item: OutboxRecord }) {
 }
 
 export default async function OutboxPage() {
-  const { repo, handoff } = await getContainer();
+  const { repo, handoff } = await adminPageContainer();
   const items = await repo.listOutbox(60);
   return (
     <>

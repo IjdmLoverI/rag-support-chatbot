@@ -10,6 +10,7 @@ import { chunkMarkdown, type ChunkOptions } from "@/lib/ingest/chunker";
 import { ACCEPTED_EXTENSIONS, detectKind, extractDocument, UnsupportedDocumentError } from "@/lib/ingest/extract";
 import type { FetchedDocument } from "@/lib/ingest/fetch-url";
 import { indexText } from "@/lib/search/chunk-text";
+import { searchableText } from "@/lib/search/retriever";
 
 export interface EmbedderProvider {
   get(): Promise<Embedder>;
@@ -32,6 +33,9 @@ export interface AddResult {
 }
 
 export class DocumentTooLargeError extends Error {}
+export class DuplicateDocumentError extends Error {}
+
+const hashBytes = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 const EMBED_BATCH = 16;
 
@@ -54,7 +58,7 @@ export class IngestionService {
     }
     if (!input.bytes.byteLength) throw new UnsupportedDocumentError("The file is empty.");
     const kind = detectKind(input.bytes, input.filename, input.mime);
-    const contentHash = createHash("sha256").update(input.bytes).digest("hex");
+    const contentHash = hashBytes(input.bytes);
     const existing = await repo.findDocumentByHash(contentHash);
     if (existing) return { document: existing, duplicate: true };
 
@@ -87,16 +91,35 @@ export class IngestionService {
     });
   }
 
-  /** Re-fetches a URL document and re-indexes it if the content changed. */
-  async refreshUrl(id: string): Promise<DocumentRecord | null> {
+  /**
+   * Re-fetches a URL document and re-indexes it only if the content changed. The stored hash and
+   * size follow the new content, so duplicate detection keeps matching what is indexed.
+   */
+  async refreshUrl(id: string): Promise<{ document: DocumentRecord; changed: boolean } | null> {
     const { repo, now } = this.deps;
     const doc = await repo.getDocument(id);
-    if (!doc?.url) return doc;
+    if (!doc) return null;
+    if (!doc.url) return { document: doc, changed: false };
     const fetched = await this.deps.fetchUrl(doc.url);
+    if (fetched.bytes.byteLength > this.deps.maxBytes) {
+      throw new DocumentTooLargeError(`Files are limited to ${Math.round(this.deps.maxBytes / 1e6)} MB.`);
+    }
+    const contentHash = hashBytes(fetched.bytes);
+    if (contentHash === doc.contentHash) return { document: doc, changed: false };
+    const twin = await repo.findDocumentByHash(contentHash);
+    if (twin && twin.id !== id) {
+      throw new DuplicateDocumentError(`The page now has the same content as "${twin.title}". Delete one of the two first.`);
+    }
     await repo.setDocumentBlob(id, fetched.bytes);
-    await repo.updateDocument(id, { status: "queued", error: null, updatedAt: now().toISOString() });
+    await repo.updateDocument(id, {
+      contentHash,
+      sizeBytes: fetched.bytes.byteLength,
+      status: "queued",
+      error: null,
+      updatedAt: now().toISOString(),
+    });
     this.enqueue(id);
-    return repo.getDocument(id);
+    return { document: (await repo.getDocument(id)) as DocumentRecord, changed: true };
   }
 
   async reindex(id: string): Promise<boolean> {
@@ -168,23 +191,24 @@ export class IngestionService {
       const pieces = chunkMarkdown(extraction.markdown, this.deps.chunkOptions);
       if (!pieces.length) throw new UnsupportedDocumentError("No text could be split into chunks.");
 
+      const scanned = pieces.map((p) => ({ ...p, flags: scanForInjection(p.text).flagged ? [INJECTION_FLAG] : [] }));
       const embedder = await this.deps.embedder.get();
       const vectors: Float32Array[] = [];
-      for (let i = 0; i < pieces.length; i += EMBED_BATCH) {
-        const batch = pieces.slice(i, i + EMBED_BATCH);
+      for (let i = 0; i < scanned.length; i += EMBED_BATCH) {
+        const batch = scanned.slice(i, i + EMBED_BATCH);
         vectors.push(
-          ...(await embedder.embed(batch.map((p) => indexText(extraction.title, p.headingPath, p.text)))),
+          ...(await embedder.embed(batch.map((p) => indexText(extraction.title, p.headingPath, searchableText(p))))),
         );
       }
 
-      const chunks: NewChunk[] = pieces.map((p, i) => ({
+      const chunks: NewChunk[] = scanned.map((p, i) => ({
         ordinal: p.ordinal,
         headingPath: p.headingPath,
         text: p.text,
         tokenCount: p.tokenCount,
         embedding: vectors[i] ?? null,
         embeddingModel: embedder.id,
-        flags: scanForInjection(p.text).flagged ? [INJECTION_FLAG] : [],
+        flags: p.flags,
       }));
       const flagged = chunks.some((c) => c.flags.includes(INJECTION_FLAG));
 

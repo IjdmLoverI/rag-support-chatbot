@@ -36,7 +36,7 @@ sequenceDiagram
 | `src/lib/ingest/extract/*` | PDF (font-size aware, via unpdf), DOCX (mammoth), HTML (main content only), Markdown, TXT to heading-structured Markdown |
 | `src/lib/ingest/chunker.ts` | Heading-aware chunking: sections by heading path, windows of ~180 words with ~36 words of overlap, tables split with their header row |
 | `src/lib/ingest/service.ts` | Upload/URL intake, dedupe by SHA-256, background queue, embedding in batches, injection flags |
-| `src/lib/ingest/fetch-url.ts` | URL ingestion with SSRF protection (public addresses only, every redirect re-checked, size and type caps) |
+| `src/lib/ingest/fetch-url.ts` | URL ingestion with SSRF protection: addresses parsed and checked against a block list (IPv4-mapped, NAT64 and 6to4 forms included), the socket pinned to the checked addresses so DNS rebinding cannot swap them, every redirect re-checked, size and type caps |
 | `src/lib/embeddings/*` | Local MiniLM via Transformers.js, deterministic hashing fallback, optional OpenAI |
 | `src/lib/search/*` | Tokenizer + light stemmer, BM25, cosine top-k, RRF, the hybrid retriever and its answerability check |
 | `src/lib/llm/*` | Prompt builder, Claude and OpenAI streaming adapters, extractive demo answerer, citation parser |

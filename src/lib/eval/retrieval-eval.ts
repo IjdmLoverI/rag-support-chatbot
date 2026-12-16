@@ -23,7 +23,18 @@ export interface ModeScores {
 
 export interface EvalReport {
   modes: ModeScores[];
+  /** The strict gate the demo (extractive) answerer uses. */
   answerability: { correct: number; total: number; accuracy: number; wrong: { id: string; question: string; expected: boolean }[] };
+  /**
+   * The loose gate that decides whether an LLM is asked at all. Answerable questions should pass
+   * it (recall); questions the docs do not cover should mostly be handed off without a model call.
+   */
+  relevance: {
+    recall: number;
+    rejection: number;
+    missed: { id: string; question: string }[];
+    passedUnanswerable: { id: string; question: string }[];
+  };
 }
 
 const K = 10;
@@ -69,16 +80,27 @@ export async function evaluateRetrieval(
 
   let correct = 0;
   const wrong: EvalReport["answerability"]["wrong"] = [];
+  const missed: EvalReport["relevance"]["missed"] = [];
+  const passedUnanswerable: EvalReport["relevance"]["passedUnanswerable"] = [];
   for (const item of golden) {
     const expected = item.expectedSource !== null;
     const { confidence } = await retriever.search(item.question, { limit: 5 });
     if (confidence.answerable === expected) correct++;
     else wrong.push({ id: item.id, question: item.question, expected });
+    if (expected && !confidence.relevant) missed.push({ id: item.id, question: item.question });
+    if (!expected && confidence.relevant) passedUnanswerable.push({ id: item.id, question: item.question });
   }
+  const unanswerable = golden.length - answerable.length;
 
   return {
     modes: results,
     answerability: { correct, total: golden.length, accuracy: golden.length ? correct / golden.length : 0, wrong },
+    relevance: {
+      recall: answerable.length ? 1 - missed.length / answerable.length : 0,
+      rejection: unanswerable ? 1 - passedUnanswerable.length / unanswerable : 0,
+      missed,
+      passedUnanswerable,
+    },
   };
 }
 
@@ -91,11 +113,17 @@ export function formatReport(report: EvalReport, embedderId: string): string {
     ...report.modes.map((m) => `${m.mode.padEnd(8)}${pct(m.hitAt1)} ${pct(m.hitAt3)} ${pct(m.hitAt5)}   ${m.mrr.toFixed(3)}`),
     "",
     `answerability (hand off when the docs do not cover it): ${report.answerability.correct}/${report.answerability.total} = ${pct(report.answerability.accuracy).trim()}`,
+    `LLM gate (relevant): answerable kept ${pct(report.relevance.recall).trim()}, uncovered handed off ${pct(report.relevance.rejection).trim()}`,
   ];
   const hybrid = report.modes.find((m) => m.mode === "hybrid");
   if (hybrid?.misses.length) {
     lines.push("", "hybrid: expected source not in the top 3");
     for (const m of hybrid.misses) lines.push(`  ${m.id} "${m.question}" -> expected ${m.expected}, got ${m.got.join(", ")}`);
+  }
+  if (report.relevance.missed.length || report.relevance.passedUnanswerable.length) {
+    lines.push("", "LLM gate mistakes");
+    for (const m of report.relevance.missed) lines.push(`  ${m.id} "${m.question}" -> expected the model to be asked`);
+    for (const m of report.relevance.passedUnanswerable) lines.push(`  ${m.id} "${m.question}" -> reaches the model (it may still decline)`);
   }
   if (report.answerability.wrong.length) {
     lines.push("", "answerability mistakes");

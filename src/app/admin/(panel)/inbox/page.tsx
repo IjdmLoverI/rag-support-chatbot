@@ -4,7 +4,7 @@ import { Mail } from "lucide-react";
 import { AnswerText } from "@/components/answer-text";
 import { TicketStatusButton } from "@/components/admin/ticket-status-button";
 import { Badge, EmptyState, PageHeader } from "@/components/admin/ui";
-import { getContainer } from "@/lib/container";
+import { adminPageContainer } from "@/lib/auth/guard";
 import type { TicketStatus } from "@/lib/db/types";
 import { formatDateTime, truncate } from "@/lib/format";
 
@@ -20,7 +20,7 @@ const FILTERS: { key: "open" | "closed" | "all"; label: string }[] = [
 export default async function InboxPage({ searchParams }: { searchParams: Promise<{ status?: string; ticket?: string }> }) {
   const params = await searchParams;
   const filter = FILTERS.some((f) => f.key === params.status) ? (params.status as "open" | "closed" | "all") : "open";
-  const { repo } = await getContainer();
+  const { repo } = await adminPageContainer();
   const all = await repo.listTickets();
   const tickets = filter === "all" ? all : all.filter((t) => t.status === (filter as TicketStatus));
   const selected = (params.ticket ? all.find((t) => t.id === params.ticket) : undefined) ?? tickets[0];

@@ -34,7 +34,9 @@ test.describe("axe: no serious or critical issues", () => {
     }
     await page.goto("/admin/conversations");
     await page.getByRole("table").getByRole("link").first().click();
-    await expect(page.getByRole("heading", { name: "Conversation" })).toBeVisible();
+    // "Conversation" would also match the list page's "Conversations" heading, so wait for the detail page itself.
+    await page.waitForURL(/\/admin\/conversations\/[^/?]+$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Conversation", exact: true })).toBeVisible();
     await expectNoSeriousA11yIssues(page, "conversation detail");
 
     await page.goto("/admin/documents");

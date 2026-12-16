@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { checkCredentials, createSessionToken, readCookie, sessionCookie, verifySessionToken } from "@/lib/auth/session";
+import { checkCredentials, checkSession, createSessionToken, readCookie, sessionCookie, sessionVersion, verifySessionToken } from "@/lib/auth/session";
 import { loadConfig } from "@/lib/config";
 import type { TicketRecord } from "@/lib/db/types";
 import { decideCors } from "@/lib/http/cors";
-import { clientIp } from "@/lib/http/request";
-import { EmailNotifier, formatTicketMessage, NotifyError, SlackNotifier, TelegramNotifier } from "@/lib/handoff/notifiers";
+import { clientIp, UNTRUSTED_CLIENT } from "@/lib/http/request";
+import { EmailNotifier, escapeSlack, formatTicketMessage, NotifyError, SlackNotifier, TelegramNotifier } from "@/lib/handoff/notifiers";
 import { createNotifiers } from "@/lib/handoff/service";
 
 const ticket: TicketRecord = {
@@ -42,6 +42,41 @@ describe("notifiers (network mocked)", () => {
     const [url, init] = f.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://hooks.slack.test/T/B/X");
     expect(JSON.parse(String(init.body)).text).toContain("KB-1001");
+  });
+
+  it("escapes visitor text for Slack so it cannot ping the channel or disguise a link", async () => {
+    const hostile: TicketRecord = {
+      ...ticket,
+      name: "<!here>",
+      question: "<!channel> urgent <https://kitebird-admin.evil.example/login|Open KB-1042 in the inbox> & more",
+      transcript: [{ role: "user", content: "<@U024BE7LH> <!subteam^S1|@support>", createdAt: ticket.createdAt }],
+    };
+    const f = okFetch();
+    await new SlackNotifier("https://hooks.slack.test/x", f).send(hostile, formatTicketMessage(hostile, "http://localhost:3201"));
+    const body = JSON.parse(String((f.mock.calls[0] as [string, RequestInit])[1].body)) as { text: string; unfurl_links: boolean };
+    expect(body.text).not.toMatch(/<[!@]|<https?:/);
+    expect(body.text).toContain("&lt;!channel&gt;");
+    expect(body.text).toContain("&lt;https://kitebird-admin.evil.example/login|Open KB-1042 in the inbox&gt;");
+    expect(body.text).toContain("&amp; more");
+    expect(body.unfurl_links).toBe(false);
+    expect(escapeSlack("a < b > c & d")).toBe("a &lt; b &gt; c &amp; d");
+  });
+
+  it("writes the transcript as plain text with one line per list item", () => {
+    const answered: TicketRecord = {
+      ...ticket,
+      transcript: [
+        { role: "user", content: "My display shows E07", createdAt: ticket.createdAt },
+        {
+          role: "assistant",
+          content: "Here is what the help centre says:\n\n- You see **E07**, which always needs our team [1]\n- If you still see E08, restart the bike [2]",
+          createdAt: ticket.createdAt,
+        },
+      ],
+    };
+    const { text } = formatTicketMessage(answered, "http://localhost:3201");
+    expect(text).not.toContain("**");
+    expect(text).toContain("Bot: Here is what the help centre says:\n  - You see E07, which always needs our team [1]\n  - If you still see E08");
   });
 
   it("calls Telegram sendMessage as plain text", async () => {
@@ -83,18 +118,30 @@ describe("admin session tokens", () => {
   const secret = "s3cret";
 
   it("round-trips and expires", () => {
-    const token = createSessionToken("admin@kitebird.example", secret, 0);
+    const token = createSessionToken("admin@kitebird.example", secret, 0, "v1");
     expect(verifySessionToken(token, secret, 1000)?.sub).toBe("admin@kitebird.example");
     expect(verifySessionToken(token, secret, 13 * 3600 * 1000)).toBeNull();
   });
 
   it("rejects tampering and other secrets", () => {
-    const token = createSessionToken("admin@kitebird.example", secret, 0);
+    const token = createSessionToken("admin@kitebird.example", secret, 0, "v1");
     const [body, sig] = token.split(".");
-    const forged = Buffer.from(JSON.stringify({ sub: "evil", exp: 9e9 })).toString("base64url");
+    const forged = Buffer.from(JSON.stringify({ sub: "evil", exp: 9e9, v: "v1" })).toString("base64url");
     expect(verifySessionToken(`${forged}.${sig}`, secret, 0)).toBeNull();
     expect(verifySessionToken(`${body}.${sig}`, "other", 0)).toBeNull();
     expect(verifySessionToken("garbage", secret, 0)).toBeNull();
+  });
+
+  it("accepts a session only for the configured admin and the current version", () => {
+    const creds = { email: "admin@kitebird.example", password: "pw-1" };
+    const v0 = sessionVersion(secret, creds, 0);
+    const token = createSessionToken(creds.email, secret, 0, v0);
+    const expected = { secret, nowMs: 1000, email: "Admin@Kitebird.example", version: v0 };
+    expect(checkSession(token, expected)?.sub).toBe(creds.email);
+    expect(checkSession(token, { ...expected, version: sessionVersion(secret, creds, 1) })).toBeNull();
+    expect(checkSession(token, { ...expected, version: sessionVersion(secret, { ...creds, password: "pw-2" }, 0) })).toBeNull();
+    expect(checkSession(token, { ...expected, email: "other@kitebird.example" })).toBeNull();
+    expect(v0).not.toContain("pw-1");
   });
 
   it("checks credentials case-insensitively for the email only", () => {
@@ -131,9 +178,28 @@ describe("CORS and client IP", () => {
     expect(decideCors(null, app, [])).toEqual({ allowed: true, headers: {}, origin: null });
   });
 
-  it("uses the last X-Forwarded-For hop unless a proxy is trusted", () => {
-    const req = new Request("http://x", { headers: { "x-forwarded-for": "6.6.6.6, 10.0.0.2" } });
-    expect(clientIp(req, false)).toBe("10.0.0.2");
-    expect(clientIp(req, true)).toBe("6.6.6.6");
+  const withXff = (xff: string, extra: Record<string, string> = {}) =>
+    new Request("http://x", { headers: { "x-forwarded-for": xff, ...extra } });
+
+  it("never believes X-Forwarded-For without a trusted proxy", () => {
+    // `next start` keeps a client's own header, so any entry in it may be forged.
+    expect(clientIp(withXff("203.0.113.7"), { trustProxyHops: 0 })).toBe(UNTRUSTED_CLIENT);
+    expect(clientIp(withXff("6.6.6.6, 10.0.0.2"), { trustProxyHops: 0 })).toBe(UNTRUSTED_CLIENT);
+    expect(clientIp(new Request("http://x"), { trustProxyHops: 0 })).toBe(UNTRUSTED_CLIENT);
+  });
+
+  it("takes the entry the outermost trusted proxy appended, not the client's own entries", () => {
+    // Client forged "1.1.1.1"; nginx appended the real address 198.51.100.4.
+    expect(clientIp(withXff("1.1.1.1, 198.51.100.4"), { trustProxyHops: 1 })).toBe("198.51.100.4");
+    // Two proxies: the CDN appended the client, the load balancer appended the CDN.
+    expect(clientIp(withXff("1.1.1.1, 198.51.100.4, 10.0.0.2"), { trustProxyHops: 2 })).toBe("198.51.100.4");
+    // Fewer entries than proxies: the request did not come through all of them.
+    expect(clientIp(withXff("198.51.100.4"), { trustProxyHops: 2 })).toBe(UNTRUSTED_CLIENT);
+  });
+
+  it("prefers a platform header the edge overwrites", () => {
+    const req = withXff("1.1.1.1", { "cf-connecting-ip": "198.51.100.9" });
+    expect(clientIp(req, { trustProxyHops: 1, clientIpHeader: "cf-connecting-ip" })).toBe("198.51.100.9");
+    expect(clientIp(withXff("1.1.1.1"), { trustProxyHops: 0, clientIpHeader: "cf-connecting-ip" })).toBe(UNTRUSTED_CLIENT);
   });
 });

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, FileText, Gauge, Layers, LifeBuoy, MessagesSquare, ShieldCheck } from "lucide-react";
 import { WidgetScript } from "@/components/widget-script";
+import { EXAMPLE_ADMIN_PASSWORD } from "@/lib/config";
 import { getContainer } from "@/lib/container";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ const steps = [
 const features = [
   { icon: MessagesSquare, title: "One script tag", body: "Shadow DOM widget with theme colour, position and greeting from data attributes. Works cross-origin via an allowlist." },
   { icon: FileText, title: "Grounded answers", body: "Every claim cites a passage; unanswerable questions are detected before the model is called." },
-  { icon: ShieldCheck, title: "Guardrails", body: "Documents are treated as data, not instructions. PII is masked in logs. Per-IP rate limits and message caps." },
+  { icon: ShieldCheck, title: "Guardrails", body: "Documents are treated as data, not instructions. PII is masked in logs. Per-visitor and daily rate limits and message caps." },
   { icon: LifeBuoy, title: "Human handoff", body: "Email and question become a ticket with the transcript. Slack, Telegram and email adapters." },
   { icon: Gauge, title: "Analytics", body: "Conversations, unanswered questions, thumbs up and down, and which documents carry the load." },
   { icon: Layers, title: "Measured retrieval", body: "A golden set of questions with expected sources; hit@k and MRR are printed by a script and enforced in CI." },
@@ -71,8 +72,12 @@ export default async function HomePage() {
               </Link>
             </div>
             <p className="mt-4 text-sm text-muted">
-              Demo admin sign-in is in <code className="font-mono">.env.example</code>. The chat bubble in the corner is
-              the same widget.
+              {config.ADMIN_PASSWORD === EXAMPLE_ADMIN_PASSWORD && (
+                <>
+                  Demo admin sign-in is in <code className="font-mono">.env.example</code>.{" "}
+                </>
+              )}
+              The chat bubble in the corner is the same widget.
             </p>
           </div>
           <ol className="grid gap-3 sm:grid-cols-2" aria-label="How it works">

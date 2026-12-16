@@ -61,11 +61,20 @@ const schema = z.object({
 
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(10000).default(20),
   HANDOFF_LIMIT_PER_HOUR: z.coerce.number().int().min(1).max(10000).default(10),
+  // Caps for all visitors together, whatever addresses they come from: they bound model spend and
+  // notification volume even if per-visitor limits are dodged.
+  CHAT_DAILY_LIMIT: z.coerce.number().int().min(1).max(1_000_000).default(2000),
+  HANDOFF_DAILY_LIMIT: z.coerce.number().int().min(1).max(100_000).default(200),
   MAX_MESSAGE_CHARS: z.coerce.number().int().min(50).max(20000).default(1000),
   UPLOAD_MAX_MB: z.coerce.number().positive().max(100).default(10),
   URL_FETCH_ALLOW_PRIVATE: flag(false),
   INJECTION_FILTER: z.enum(["redact", "off"]).default("redact"),
-  TRUST_PROXY: flag(false),
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+  CLIENT_IP_HEADER: z
+    .string()
+    .regex(/^[A-Za-z0-9-]{1,64}$/, "a header name such as cf-connecting-ip")
+    .transform((v) => v.toLowerCase())
+    .optional(),
 
   NOTIFY_CHANNELS: list("slack,telegram,email"),
   SLACK_WEBHOOK_URL: optionalText,
@@ -86,6 +95,37 @@ export interface AppConfig extends RawConfig {
   sessionSecretEphemeral: boolean;
 }
 
+/** The values shipped in .env.example. They are public, so a public deployment must not run with them. */
+export const EXAMPLE_ADMIN_PASSWORD = "demo-admin-2026";
+export const EXAMPLE_SESSION_SECRET = "local-dev-session-secret-change-me-0123456789abcdef";
+const MIN_SECRET_LENGTH = 32;
+const MIN_PASSWORD_LENGTH = 12;
+
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "");
+  return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127\./.test(host);
+}
+
+/**
+ * A production build served on a public URL refuses the published example secrets, a missing or
+ * short session secret and a weak admin password. Local `next start` (APP_URL on localhost, as
+ * the e2e suite runs it) keeps working with the demo values.
+ */
+function assertDeployable(raw: RawConfig): void {
+  if (raw.NODE_ENV !== "production" || isLoopbackHost(new URL(raw.APP_URL).hostname)) return;
+  const problems: string[] = [];
+  if (!raw.SESSION_SECRET) problems.push("SESSION_SECRET is not set");
+  else if (raw.SESSION_SECRET === EXAMPLE_SESSION_SECRET) problems.push("SESSION_SECRET is the example value from .env.example");
+  else if (raw.SESSION_SECRET.length < MIN_SECRET_LENGTH) problems.push(`SESSION_SECRET is shorter than ${MIN_SECRET_LENGTH} characters`);
+  if (raw.ADMIN_PASSWORD === EXAMPLE_ADMIN_PASSWORD) problems.push("ADMIN_PASSWORD is the demo password from .env.example");
+  else if (raw.ADMIN_PASSWORD && raw.ADMIN_PASSWORD.length < MIN_PASSWORD_LENGTH) {
+    problems.push(`ADMIN_PASSWORD is shorter than ${MIN_PASSWORD_LENGTH} characters`);
+  }
+  if (problems.length) {
+    throw new Error(`Refusing to start in production on ${raw.APP_URL}: ${problems.join("; ")}.`);
+  }
+}
+
 export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
   // An empty value in .env ("LLM_MODEL=") means "use the default", not an empty string.
   const present = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v.trim() !== ""));
@@ -95,6 +135,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error(`Invalid environment configuration: ${issues}`);
   }
   const raw = parsed.data;
+  assertDeployable(raw);
   const isProduction = raw.NODE_ENV === "production";
   const ephemeral = !raw.SESSION_SECRET;
   return {

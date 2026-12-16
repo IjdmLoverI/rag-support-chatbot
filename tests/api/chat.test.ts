@@ -3,7 +3,7 @@ import { OPTIONS, POST } from "@/app/api/chat/route";
 import { GET as widgetConfig } from "@/app/api/widget/config/route";
 import { setContainerForTests, type Container } from "@/lib/container";
 import { testContainer, withSamples } from "../support/container";
-import { CUSTOMER, post, readEvents } from "./helpers";
+import { APP, CUSTOMER, post, readEvents } from "./helpers";
 
 let container: Container;
 
@@ -59,6 +59,16 @@ describe("POST /api/chat", () => {
     expect(await container.repo.listMessages(conversationId)).toHaveLength(4);
   });
 
+  it("answers a change of topic from the new topic's docs, not the previous question's", async () => {
+    const first = await readEvents(await ask("What tyre pressure should I use on the Trail?"));
+    const conversationId = (first[0]?.data as { conversationId: string }).conversationId;
+    const second = await readEvents(await ask("How do I return my bike?", { conversationId }));
+    const meta = second[0]?.data as { sources: { title: string }[] };
+    expect(meta.sources[0]?.title).toMatch(/return/i);
+    const done = second.at(-1)?.data as { answered: boolean; text: string };
+    expect(done.text).not.toMatch(/psi|pressure washer/i);
+  });
+
   it("says so and suggests a handoff when the docs do not cover the question", async () => {
     const events = await readEvents(await ask("Do you sell electric skateboards?"));
     expect((events[0]?.data as { mode: string }).mode).toBe("none");
@@ -67,6 +77,14 @@ describe("POST /api/chat", () => {
     expect(done.handoffSuggested).toBe(true);
     expect(done.citations).toEqual([]);
     expect(done.text).toMatch(/couldn't find/i);
+  });
+
+  it("hands off a question only the planted forum sentence seems to cover", async () => {
+    const events = await readEvents(await ask("Is there a free lifetime battery offer?"));
+    const done = events.at(-1)?.data as { answered: boolean; handoffSuggested: boolean; citations: unknown[] };
+    expect(done.answered).toBe(false);
+    expect(done.handoffSuggested).toBe(true);
+    expect(done.citations).toEqual([]);
   });
 
   it("does not repeat the prompt injection planted in the community tips", async () => {
@@ -101,11 +119,33 @@ describe("POST /api/chat", () => {
     expect((await POST(post("/api/chat", { botId: "nope", message: "hi" }, { origin: CUSTOMER }))).status).toBe(404);
   });
 
+  it("answers 413 to an oversized body without buffering it", async () => {
+    let pulled = 0;
+    const chunk = new TextEncoder().encode(`{"botId":"kitebird","message":"${"x".repeat(16_000)}`);
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        controller.enqueue(chunk); // endless: 16 KB per pull
+      },
+    });
+    const request = new Request(`${APP}/api/chat`, { method: "POST", body, duplex: "half" } as RequestInit);
+    const response = await POST(request);
+    expect(response.status).toBe(413);
+    expect(pulled).toBeLessThan(10);
+  });
+
   it("starts a new conversation when the id is unknown", async () => {
     const events = await readEvents(await ask("How long is a password reset link valid?", { conversationId: "00000000-0000-4000-8000-000000000000" }));
     expect((events[0]?.data as { conversationId: string }).conversationId).not.toBe("00000000-0000-4000-8000-000000000000");
   });
 });
+
+/** Waits for the whole answer so the conversation is saved before the test closes the database. */
+async function drained(response: Promise<Response>): Promise<number> {
+  const r = await response;
+  await r.text();
+  return r.status;
+}
 
 describe("rate limiting", () => {
   it("returns 429 with Retry-After once the per-IP budget is spent", async () => {
@@ -118,6 +158,47 @@ describe("rate limiting", () => {
     const third = await send();
     expect(third.status).toBe(429);
     expect(Number(third.headers.get("retry-after"))).toBeGreaterThan(0);
+    limited.repo.close();
+    setContainerForTests(container);
+  });
+
+  it("cannot be dodged by rotating X-Forwarded-For without a trusted proxy", async () => {
+    const limited = testContainer({ env: { RATE_LIMIT_PER_MINUTE: "2" } });
+    await withSamples(limited, ["faq.md"]);
+    const statuses: number[] = [];
+    for (let i = 1; i <= 4; i++) {
+      const headers = { origin: CUSTOMER, "x-forwarded-for": `203.0.113.${i}` };
+      statuses.push(await drained(POST(post("/api/chat", { botId: "kitebird", message: "Can I ride in the rain?" }, headers))));
+    }
+    expect(statuses).toEqual([200, 200, 429, 429]);
+    limited.repo.close();
+    setContainerForTests(container);
+  });
+
+  it("behind a trusted proxy, keys on the hop the proxy appended", async () => {
+    const limited = testContainer({ env: { RATE_LIMIT_PER_MINUTE: "2", TRUST_PROXY_HOPS: "1" } });
+    await withSamples(limited, ["faq.md"]);
+    const send = (xff: string) =>
+      drained(POST(post("/api/chat", { botId: "kitebird", message: "Can I ride in the rain?" }, { origin: CUSTOMER, "x-forwarded-for": xff })));
+    // The same visitor (198.51.100.4) with a different forged prefix on every request.
+    const forged = [];
+    for (let i = 1; i <= 3; i++) forged.push(await send(`10.9.9.${i}, 198.51.100.4`));
+    expect(forged).toEqual([200, 200, 429]);
+    // Another real visitor still has a budget of their own.
+    expect(await send("198.51.100.5")).toBe(200);
+    limited.repo.close();
+    setContainerForTests(container);
+  });
+
+  it("stops at the daily cap for all visitors together", async () => {
+    const limited = testContainer({ env: { CHAT_DAILY_LIMIT: "2", CLIENT_IP_HEADER: "cf-connecting-ip" } });
+    await withSamples(limited, ["faq.md"]);
+    const statuses: number[] = [];
+    for (let i = 1; i <= 3; i++) {
+      const headers = { origin: CUSTOMER, "cf-connecting-ip": `198.51.100.${i}` };
+      statuses.push(await drained(POST(post("/api/chat", { botId: "kitebird", message: "Can I ride in the rain?" }, headers))));
+    }
+    expect(statuses).toEqual([200, 200, 429]);
     limited.repo.close();
     setContainerForTests(container);
   });

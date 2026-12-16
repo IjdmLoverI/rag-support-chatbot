@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Badge } from "@/components/admin/ui";
+import { plainText } from "@/lib/format";
 import type { RetrievalResult } from "@/lib/search/retriever";
 
 export function RetrievalPlayground() {
@@ -67,7 +68,7 @@ export function RetrievalPlayground() {
                       BM25 #{p.bm25Rank ?? "–"} &middot; vector #{p.vectorRank ?? "–"}
                     </span>
                   </div>
-                  <p className="mt-1 line-clamp-3 text-muted">{p.text}</p>
+                  <p className="mt-1 line-clamp-3 whitespace-pre-line text-muted">{plainText(p.text)}</p>
                 </li>
               ))}
             </ol>

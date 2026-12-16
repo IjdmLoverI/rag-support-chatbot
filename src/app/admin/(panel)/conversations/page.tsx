@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 import { Badge, EmptyState, PageHeader } from "@/components/admin/ui";
-import { getContainer } from "@/lib/container";
+import { adminPageContainer } from "@/lib/auth/guard";
 import { formatDateTime, truncate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ const PAGE_SIZE = 25;
 export default async function ConversationsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const { page: pageParam } = await searchParams;
   const page = Math.max(1, Number.parseInt(pageParam ?? "1", 10) || 1);
-  const { repo } = await getContainer();
+  const { repo } = await adminPageContainer();
   const [rows, total] = await Promise.all([
     repo.listConversations(PAGE_SIZE, (page - 1) * PAGE_SIZE),
     repo.countConversations(),

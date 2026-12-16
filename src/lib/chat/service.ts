@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Repository } from "@/lib/db/repository";
 import type { AnswerMode, BotRecord, Citation, ConversationRecord } from "@/lib/db/types";
+import { sourceHref } from "@/lib/format";
 import { errorMessage, type Logger } from "@/lib/guard/logger";
 import { parseCitations } from "@/lib/llm/citations";
 import { notFoundAnswer } from "@/lib/llm/extractive";
@@ -28,7 +29,6 @@ export type ChatEvent =
       sources: SourceRef[];
     }
   | { type: "delta"; text: string }
-  | { type: "reset" }
   | { type: "done"; answered: boolean; text: string; citations: Citation[]; handoffSuggested: boolean }
   | { type: "error"; message: string; handoffSuggested: boolean };
 
@@ -65,11 +65,32 @@ const REFUSAL_TEXT =
 const FAILURE_TEXT =
   "Sorry, I'm having trouble answering right now. Leave your email and a person from our support team will follow up.";
 
-/** Short follow-ups ("and the Fold?") borrow the previous question so retrieval has context. */
+const CONTINUATION = /^\s*(and|but|also|or|so|then|what about|how about|same (for|with))\b/i;
+// "there" and "that" are left out: "is there a warranty?" and "is it true that..." stand alone.
+const ANAPHOR = /\b(it|its|this|these|those|they|them|one|ones)\b/i;
+
+/**
+ * True when a message leans on the previous question: it opens like a continuation ("and on the
+ * Fold?", "what about the Trail?"), has no topic words at all ("why?"), or points back with a
+ * pronoun and has little of its own ("how long does it take?"). Ordinary short questions such as
+ * "How do I return my bike?" stand alone; borrowing for them pulls in passages for the old topic.
+ */
+export function isFollowUp(message: string): boolean {
+  if (CONTINUATION.test(message)) return true;
+  const terms = tokenize(message).length;
+  return terms === 0 || (terms <= 2 && ANAPHOR.test(message));
+}
+
+/** Follow-ups borrow the previous question so retrieval has context; anything else is searched as asked. */
 export function retrievalQuery(message: string, history: ChatTurn[]): string {
-  if (tokenize(message).length >= 4) return message;
+  if (!isFollowUp(message)) return message;
   const previous = [...history].reverse().find((t) => t.role === "user");
   return previous ? `${previous.content} ${message}` : message;
+}
+
+function citationFor(n: number, sources: SourceRef[]): Citation {
+  const s = sources[n - 1] as SourceRef;
+  return { n, chunkId: s.chunkId, documentId: s.documentId, title: s.title, section: s.section };
 }
 
 function* words(text: string): Generator<string> {
@@ -138,7 +159,7 @@ export class ChatService {
       documentId: p.documentId,
       title: p.documentTitle,
       section: p.section,
-      url: `${this.deps.appUrl}/sources/${p.chunkId}`,
+      url: `${this.deps.appUrl}${sourceHref(p.chunkId, p.documentId)}`,
     }));
 
     const assistantId = randomUUID();
@@ -156,11 +177,11 @@ export class ChatService {
 
     let answered = gate;
     let text = "";
+    let pending = "";
+    let decided = false;
     let failure: string | null = null;
 
     if (answered) {
-      let pending = "";
-      let decided = false;
       try {
         for await (const event of provider.stream({
           question: input.message,
@@ -169,13 +190,6 @@ export class ChatService {
           context: { botName: bot.name, companyName: bot.companyName },
           signal: input.signal,
         })) {
-          if (event.type === "reset") {
-            text = "";
-            pending = "";
-            decided = false;
-            yield { type: "reset" };
-            continue;
-          }
           if (decided) {
             text += event.text;
             yield { type: "delta", text: event.text };
@@ -206,14 +220,27 @@ export class ChatService {
           if (text) yield { type: "delta", text };
         }
       } catch (error) {
-        answered = false;
-        failure = error instanceof ProviderRefusalError ? REFUSAL_TEXT : FAILURE_TEXT;
-        logger.error("chat.provider_error", {
-          conversationId: conversation.id,
-          provider: provider.id,
-          error: errorMessage(error),
-        });
+        // A client that went away aborts the provider call; that is not a provider failure.
+        if (!input.signal?.aborted) {
+          answered = false;
+          failure = error instanceof ProviderRefusalError ? REFUSAL_TEXT : FAILURE_TEXT;
+          logger.error("chat.provider_error", {
+            conversationId: conversation.id,
+            provider: provider.id,
+            error: errorMessage(error),
+          });
+        }
       }
+    }
+
+    if (input.signal?.aborted) {
+      // Nobody is listening any more. Keep what was written, marked as neither answered nor
+      // unanswered, so analytics count it in neither and the transcript shows it was cut off.
+      const partial = parseCitations((decided ? text : pending).trim(), sources.length);
+      const citations = partial.used.map((n) => citationFor(n, sources));
+      await this.saveAssistant(assistantId, conversation.id, userMessageId, partial.text, null, mode, citations, retrieval, started);
+      logger.info("chat.abandoned", { conversationId: conversation.id, mode, chars: partial.text.length, ms: Date.now() - started });
+      return;
     }
 
     if (failure) {
@@ -228,12 +255,7 @@ export class ChatService {
     }
 
     const parsed = parseCitations(text, sources.length);
-    const citations: Citation[] = answered
-      ? parsed.used.map((n) => {
-          const s = sources[n - 1] as SourceRef;
-          return { n, chunkId: s.chunkId, documentId: s.documentId, title: s.title, section: s.section };
-        })
-      : [];
+    const citations: Citation[] = answered ? parsed.used.map((n) => citationFor(n, sources)) : [];
     const finalText = answered ? parsed.text : text.trim();
 
     await this.saveAssistant(assistantId, conversation.id, userMessageId, finalText, answered, mode, citations, retrieval, started);
@@ -255,7 +277,8 @@ export class ChatService {
     conversationId: string,
     replyTo: string,
     content: string,
-    answered: boolean,
+    /** null: the visitor left before the answer finished. */
+    answered: boolean | null,
     mode: AnswerMode,
     citations: Citation[],
     retrieval: Awaited<ReturnType<HybridRetriever["search"]>>,

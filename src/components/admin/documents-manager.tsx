@@ -123,7 +123,11 @@ export function DocumentsManager({ initialDocuments, initialEmbedder, maxUploadM
     setNotice(null);
     try {
       const { ok, body } = await call(url, { method });
-      setNotice(ok ? { tone: "ok", text: success ?? "Done." } : { tone: "danger", text: String(body.message ?? "Request failed.") });
+      setNotice(
+        ok
+          ? { tone: "ok", text: String(body.message ?? success ?? "Done.") }
+          : { tone: "danger", text: String(body.message ?? "Request failed.") },
+      );
     } finally {
       setBusy(null);
       setConfirming(null);

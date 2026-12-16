@@ -20,7 +20,16 @@ import type {
 export type DocumentPatch = Partial<
   Pick<
     DocumentRecord,
-    "title" | "status" | "error" | "chunkCount" | "flags" | "embeddingModel" | "indexedAt" | "updatedAt"
+    | "title"
+    | "status"
+    | "error"
+    | "chunkCount"
+    | "flags"
+    | "embeddingModel"
+    | "indexedAt"
+    | "updatedAt"
+    | "contentHash"
+    | "sizeBytes"
   >
 >;
 
@@ -44,6 +53,11 @@ export interface Repository {
   listSearchableChunks(): Promise<SearchableChunk[]>;
   /** Bumped on every chunk change; retrievers rebuild their in-memory index when it moves. */
   getIndexVersion(): Promise<number>;
+
+  // Admin sessions
+  /** Part of every admin session's version; bumping it signs every admin out. */
+  getSessionEpoch(): Promise<number>;
+  bumpSessionEpoch(): Promise<number>;
 
   // Bots
   getBot(id: string): Promise<BotRecord | null>;

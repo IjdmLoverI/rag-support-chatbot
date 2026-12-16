@@ -2,7 +2,7 @@ import { ThumbsDown, ThumbsUp } from "lucide-react";
 import { AnswerText } from "@/components/answer-text";
 import { Badge } from "@/components/admin/ui";
 import type { MessageRecord } from "@/lib/db/types";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, sourceHref } from "@/lib/format";
 
 const MODE_LABEL: Record<string, string> = {
   demo: "Demo (extractive)",
@@ -31,6 +31,7 @@ export function Transcript({ messages }: { messages: MessageRecord[] }) {
               <>
                 {m.mode && <Badge>{MODE_LABEL[m.mode] ?? m.mode}</Badge>}
                 {m.answered === false && <Badge tone="warn">Not answered</Badge>}
+                {m.answered === null && <Badge>Visitor left before the answer finished</Badge>}
                 {m.latencyMs !== null && <span>{m.latencyMs} ms</span>}
                 {m.feedback === 1 && (
                   <Badge tone="ok">
@@ -50,7 +51,7 @@ export function Transcript({ messages }: { messages: MessageRecord[] }) {
               {m.citations.map((c) => (
                 <li key={c.n}>
                   <span className="font-bold text-accent-text">{c.n}.</span>{" "}
-                  <a className="hover:underline" href={`/sources/${c.chunkId}`}>
+                  <a className="hover:underline" href={sourceHref(c.chunkId, c.documentId)}>
                     {c.title}
                     {c.section !== c.title ? ` › ${c.section}` : ""}
                   </a>
