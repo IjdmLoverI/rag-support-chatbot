@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kitebird e-bikes (fictional demo store)</title>
+    <meta name="description" content="A fictional e-bike store used to demonstrate an embeddable support assistant." />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --ink: #13201f;
+        --muted: #4a5b59;
+        --paper: #f7f5ef;
+        --card: #ffffff;
+        --line: #dcd8cc;
+        --teal: #0f766e;
+        --teal-dark: #0b5c56;
+        --sun: #f4b740;
+        --radius: 18px;
+        color-scheme: light;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+        color: var(--ink);
+        background: var(--paper);
+        line-height: 1.55;
+      }
+      a { color: var(--teal-dark); }
+      .demo-note {
+        margin: 0; padding: 8px 16px; text-align: center; font-size: 14px;
+        background: var(--ink); color: #f7f5ef;
+      }
+      .demo-note a { color: #9ee8de; }
+      header.site {
+        display: flex; align-items: center; justify-content: space-between; gap: 16px;
+        max-width: 1120px; margin: 0 auto; padding: 18px 20px;
+      }
+      .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; text-decoration: none; color: var(--ink); }
+      nav ul { display: flex; gap: 22px; list-style: none; margin: 0; padding: 0; font-weight: 600; }
+      nav a { color: var(--ink); text-decoration: none; }
+      nav a:hover { text-decoration: underline; }
+      .hero {
+        max-width: 1120px; margin: 0 auto; padding: 28px 20px 56px;
+        display: grid; grid-template-columns: 1.05fr 1fr; gap: 40px; align-items: center;
+      }
+      .eyebrow { font-weight: 700; color: var(--teal-dark); text-transform: uppercase; letter-spacing: 0.08em; font-size: 13px; margin: 0 0 10px; }
+      h1 { font-size: clamp(34px, 5vw, 58px); line-height: 1.05; margin: 0 0 18px; letter-spacing: -0.02em; }
+      .lead { font-size: 19px; color: var(--muted); margin: 0 0 26px; max-width: 34ch; }
+      .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+      .btn {
+        display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 12px 22px; border-radius: 999px;
+        font-weight: 700; font-size: 16px; border: 2px solid var(--ink); background: transparent; color: var(--ink);
+        text-decoration: none; cursor: pointer;
+      }
+      .btn.primary { background: var(--teal); border-color: var(--teal); color: #fff; }
+      .btn.primary:hover { background: var(--teal-dark); border-color: var(--teal-dark); }
+      .btn:focus-visible, a:focus-visible { outline: 3px solid var(--sun); outline-offset: 3px; }
+      .hero-art { background: #e9f3ef; border-radius: 28px; padding: 24px; }
+      .hero-art svg { width: 100%; height: auto; display: block; }
+      section.band { max-width: 1120px; margin: 0 auto; padding: 24px 20px 56px; }
+      h2 { font-size: 30px; margin: 0 0 8px; letter-spacing: -0.01em; }
+      .section-lead { margin: 0 0 24px; color: var(--muted); }
+      .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+      .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+      .card h3 { margin: 12px 0 4px; font-size: 21px; }
+      .price { font-weight: 800; font-size: 18px; margin: 0 0 8px; }
+      .specs { margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 15px; }
+      .specs li + li { margin-top: 2px; }
+      .support {
+        display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px; align-items: center;
+        background: var(--ink); color: #f1efe7; border-radius: 28px; padding: 32px;
+      }
+      .support h2 { color: #fff; }
+      .support p { color: #d6d3c9; margin: 0 0 18px; }
+      .support .btn { border-color: #f1efe7; color: #f1efe7; }
+      .support .btn.primary { background: var(--sun); border-color: var(--sun); color: var(--ink); }
+      .topics { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+      .topics li { background: rgba(255, 255, 255, 0.07); border-radius: 12px; padding: 10px 14px; }
+      footer { border-top: 1px solid var(--line); padding: 26px 20px 110px; text-align: center; color: var(--muted); font-size: 14px; }
+      @media (max-width: 860px) {
+        .hero, .support { grid-template-columns: 1fr; }
+        .cards { grid-template-columns: 1fr; }
+        nav ul { gap: 14px; font-size: 15px; }
+      }
+      @media (max-width: 560px) {
+        nav { display: none; }
+        .hero { padding-top: 12px; }
+        .support { padding: 22px; }
+      }
+    </style>
+  </head>
+  <body>
+    <p class="demo-note">
+      Fictional demo store. Kitebird is not a real company. This page exists to show the
+      <a href="{{APP_URL}}">support assistant</a> embedded from another origin.
+    </p>
+    <header class="site">
+      <a class="brand" href="/" aria-label="Kitebird home">
+        <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+          <circle cx="17" cy="17" r="16" fill="#0f766e" />
+          <path d="M8 21c5-1 8-5 10-11 1 4 4 7 8 8-5 1-9 3-11 7-1-2-4-3-7-4Z" fill="#f4b740" />
+        </svg>
+        Kitebird
+      </a>
+      <nav aria-label="Main">
+        <ul>
+          <li><a href="#bikes">Bikes</a></li>
+          <li><a href="#support">Support</a></li>
+          <li><a href="#support">Shipping</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <main>
+      <div class="hero">
+        <div>
+          <p class="eyebrow">City, trail and folding e-bikes</p>
+          <h1>Ride further on the bike that folds into your day.</h1>
+          <p class="lead">Free shipping across the contiguous US and Canada, a 30-day test ride and help whenever you need it.</p>
+          <div class="actions">
+            <a class="btn primary" href="#bikes">Compare bikes</a>
+            <button class="btn" type="button" id="ask">Ask the assistant</button>
+          </div>
+        </div>
+        <div class="hero-art">
+          <svg viewBox="0 0 480 300" role="img" aria-labelledby="art-title">
+            <title id="art-title">Illustration of a teal Kitebird e-bike on a hill at sunrise</title>
+            <circle cx="380" cy="70" r="44" fill="#f4b740" />
+            <path d="M0 230 C120 170 240 250 480 190 L480 300 L0 300 Z" fill="#cfe5dd" />
+            <path d="M0 260 C140 220 300 280 480 240 L480 300 L0 300 Z" fill="#a9d2c4" />
+            <g fill="none" stroke="#13201f" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="140" cy="210" r="52" />
+              <circle cx="330" cy="210" r="52" />
+            </g>
+            <g fill="none" stroke="#0f766e" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M140 210 L205 120 L300 120 L330 210" />
+              <path d="M205 120 L235 210 L300 120" />
+              <path d="M235 210 L140 210" />
+              <path d="M300 120 L290 88 L318 82" />
+              <path d="M195 104 L222 104" />
+            </g>
+            <rect x="206" y="128" width="64" height="20" rx="8" fill="#13201f" />
+            <circle cx="235" cy="210" r="12" fill="#13201f" />
+          </svg>
+        </div>
+      </div>
+
+      <section class="band" id="bikes" aria-labelledby="bikes-title">
+        <h2 id="bikes-title">Pick your Kitebird</h2>
+        <p class="section-lead">Every bike ships 95% assembled with a free first service at 150 miles.</p>
+        <div class="cards">
+          <article class="card">
+            <svg width="72" height="44" viewBox="0 0 72 44" aria-hidden="true"><g fill="none" stroke="#0f766e" stroke-width="4" stroke-linecap="round"><circle cx="14" cy="30" r="11"/><circle cx="58" cy="30" r="11"/><path d="M14 30 28 10h20l10 20M28 10l8 20 12-20"/></g></svg>
+            <h3>Glide</h3>
+            <p class="price">$1,899</p>
+            <ul class="specs"><li>City e-bike, 504 Wh battery</li><li>40 to 75 miles of range</li><li>24 kg, sizes S, M and L</li></ul>
+          </article>
+          <article class="card">
+            <svg width="72" height="44" viewBox="0 0 72 44" aria-hidden="true"><g fill="none" stroke="#0f766e" stroke-width="4" stroke-linecap="round"><circle cx="14" cy="30" r="12"/><circle cx="58" cy="30" r="12"/><path d="M14 30 30 12h16l12 18M30 12l6 18 10-18M46 12l-4-6"/></g></svg>
+            <h3>Trail</h3>
+            <p class="price">$3,299</p>
+            <ul class="specs"><li>e-MTB, 85 Nm mid-drive</li><li>630 Wh, 30 to 60 miles</li><li>29 x 2.4 inch tyres</li></ul>
+          </article>
+          <article class="card">
+            <svg width="72" height="44" viewBox="0 0 72 44" aria-hidden="true"><g fill="none" stroke="#0f766e" stroke-width="4" stroke-linecap="round"><circle cx="18" cy="32" r="8"/><circle cx="54" cy="32" r="8"/><path d="M18 32 34 16h12l8 16M34 16l2 16M46 16l-2-8h6"/></g></svg>
+            <h3>Fold</h3>
+            <p class="price">$1,499</p>
+            <ul class="specs"><li>Folds in 10 seconds</li><li>360 Wh, 25 to 45 miles</li><li>19 kg, 20 inch wheels</li></ul>
+          </article>
+        </div>
+      </section>
+
+      <section class="band" id="support" aria-labelledby="support-title">
+        <div class="support">
+          <div>
+            <h2 id="support-title">Questions? Ask our assistant.</h2>
+            <p>It answers from the Kitebird help centre and shows its sources. If it can't help, it passes your question to a person.</p>
+            <button class="btn primary" type="button" id="ask-2">Open the assistant</button>
+          </div>
+          <ul class="topics" aria-label="Popular topics">
+            <li>Charging times and battery care</li>
+            <li>Display error codes E01 to E09</li>
+            <li>Shipping, returns and the 30-day test ride</li>
+            <li>Warranty and Care+ plans</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>Kitebird is a fictional brand made up for this demo. Prices and policies are sample content.</p>
+    </footer>
+
+    <script>
+      for (const id of ["ask", "ask-2"]) {
+        document.getElementById(id).addEventListener("click", () => window.SupportAssistant && window.SupportAssistant.open());
+      }
+    </script>
+    <script
+      src="{{APP_URL}}/widget.js"
+      data-bot-id="kitebird"
+      data-color="#0f766e"
+      data-position="right"
+      data-greeting="Hi! I'm the Kitebird assistant. Ask me about charging, orders, returns or error codes."
+      data-suggestions="How long does a full charge take?|Can I return a bike I've ridden?|My display shows E04"
+      defer
+    ></script>
+  </body>
+</html>
