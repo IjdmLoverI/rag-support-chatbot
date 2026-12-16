@@ -1,0 +1,280 @@
+import { randomUUID } from "node:crypto";
+import type { Repository } from "@/lib/db/repository";
+import type { AnswerMode, BotRecord, Citation, ConversationRecord } from "@/lib/db/types";
+import { errorMessage, type Logger } from "@/lib/guard/logger";
+import { parseCitations } from "@/lib/llm/citations";
+import { notFoundAnswer } from "@/lib/llm/extractive";
+import { NO_ANSWER_PREFIX, type ChatTurn } from "@/lib/llm/prompt";
+import { ProviderRefusalError, type AnswerProvider } from "@/lib/llm/types";
+import type { HybridRetriever } from "@/lib/search/retriever";
+import { tokenize } from "@/lib/search/tokenize";
+
+export interface SourceRef {
+  n: number;
+  chunkId: string;
+  documentId: string;
+  title: string;
+  section: string;
+  url: string;
+}
+
+export type ChatEvent =
+  | {
+      type: "meta";
+      conversationId: string;
+      messageId: string;
+      mode: AnswerMode;
+      modeLabel: string;
+      sources: SourceRef[];
+    }
+  | { type: "delta"; text: string }
+  | { type: "reset" }
+  | { type: "done"; answered: boolean; text: string; citations: Citation[]; handoffSuggested: boolean }
+  | { type: "error"; message: string; handoffSuggested: boolean };
+
+export interface ChatInput {
+  botId: string;
+  conversationId?: string | null;
+  message: string;
+  origin: string | null;
+  ipHash: string | null;
+  signal?: AbortSignal;
+}
+
+export class ChatInputError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+export interface ChatServiceDeps {
+  repo: Repository;
+  retriever: HybridRetriever;
+  provider: AnswerProvider;
+  logger: Logger;
+  now: () => Date;
+  appUrl: string;
+  passageCount?: number;
+}
+
+const REFUSAL_TEXT =
+  "I can't help with that one here. If it's about your order or your bike, a person from our support team can take it from here.";
+const FAILURE_TEXT =
+  "Sorry, I'm having trouble answering right now. Leave your email and a person from our support team will follow up.";
+
+/** Short follow-ups ("and the Fold?") borrow the previous question so retrieval has context. */
+export function retrievalQuery(message: string, history: ChatTurn[]): string {
+  if (tokenize(message).length >= 4) return message;
+  const previous = [...history].reverse().find((t) => t.role === "user");
+  return previous ? `${previous.content} ${message}` : message;
+}
+
+function* words(text: string): Generator<string> {
+  for (const piece of text.match(/\S+\s*/g) ?? []) yield piece;
+}
+
+export class ChatService {
+  constructor(private readonly deps: ChatServiceDeps) {}
+
+  get provider(): AnswerProvider {
+    return this.deps.provider;
+  }
+
+  private async conversationFor(input: ChatInput, bot: BotRecord): Promise<ConversationRecord> {
+    const { repo, now } = this.deps;
+    if (input.conversationId) {
+      const existing = await repo.getConversation(input.conversationId);
+      if (existing && existing.botId === bot.id) return existing;
+    }
+    const at = now().toISOString();
+    const conversation: ConversationRecord = {
+      id: randomUUID(),
+      botId: bot.id,
+      origin: input.origin,
+      ipHash: input.ipHash,
+      createdAt: at,
+      updatedAt: at,
+    };
+    await repo.createConversation(conversation);
+    return conversation;
+  }
+
+  async *handle(input: ChatInput): AsyncGenerator<ChatEvent> {
+    const { repo, retriever, provider, logger, now } = this.deps;
+    const started = Date.now();
+    const bot = await repo.getBot(input.botId);
+    if (!bot) throw new ChatInputError("Unknown bot.", 404);
+
+    const conversation = await this.conversationFor(input, bot);
+    const history: ChatTurn[] = (await repo.listMessages(conversation.id)).map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+
+    const userMessageId = randomUUID();
+    await repo.addMessage({
+      id: userMessageId,
+      conversationId: conversation.id,
+      role: "user",
+      content: input.message,
+      createdAt: now().toISOString(),
+      replyTo: null,
+      answered: null,
+      mode: null,
+      citations: [],
+      retrieved: [],
+      latencyMs: null,
+    });
+
+    const retrieval = await retriever.search(retrievalQuery(input.message, history), {
+      limit: this.deps.passageCount ?? 5,
+    });
+    const sources: SourceRef[] = retrieval.passages.map((p, i) => ({
+      n: i + 1,
+      chunkId: p.chunkId,
+      documentId: p.documentId,
+      title: p.documentTitle,
+      section: p.section,
+      url: `${this.deps.appUrl}/sources/${p.chunkId}`,
+    }));
+
+    const assistantId = randomUUID();
+    // The extractive demo needs a confident match; an LLM gets the looser gate and may still decline.
+    const gate = provider.id === "demo" ? retrieval.confidence.answerable : retrieval.confidence.relevant;
+    const mode: AnswerMode = gate ? provider.id : "none";
+    yield {
+      type: "meta",
+      conversationId: conversation.id,
+      messageId: assistantId,
+      mode,
+      modeLabel: provider.label,
+      sources,
+    };
+
+    let answered = gate;
+    let text = "";
+    let failure: string | null = null;
+
+    if (answered) {
+      let pending = "";
+      let decided = false;
+      try {
+        for await (const event of provider.stream({
+          question: input.message,
+          history,
+          passages: retrieval.passages,
+          context: { botName: bot.name, companyName: bot.companyName },
+          signal: input.signal,
+        })) {
+          if (event.type === "reset") {
+            text = "";
+            pending = "";
+            decided = false;
+            yield { type: "reset" };
+            continue;
+          }
+          if (decided) {
+            text += event.text;
+            yield { type: "delta", text: event.text };
+            continue;
+          }
+          // Hold back the first characters until we know whether the model said NO_ANSWER.
+          pending += event.text;
+          const head = pending.trimStart();
+          if (head.length >= NO_ANSWER_PREFIX.length || !NO_ANSWER_PREFIX.startsWith(head)) {
+            decided = true;
+            if (head.startsWith(NO_ANSWER_PREFIX)) {
+              answered = false;
+              text = head.slice(NO_ANSWER_PREFIX.length).trimStart();
+            } else {
+              text = pending;
+            }
+            if (text) yield { type: "delta", text };
+          }
+        }
+        if (!decided) {
+          const head = pending.trimStart();
+          if (head.startsWith(NO_ANSWER_PREFIX)) {
+            answered = false;
+            text = head.slice(NO_ANSWER_PREFIX.length).trim();
+          } else {
+            text = pending;
+          }
+          if (text) yield { type: "delta", text };
+        }
+      } catch (error) {
+        answered = false;
+        failure = error instanceof ProviderRefusalError ? REFUSAL_TEXT : FAILURE_TEXT;
+        logger.error("chat.provider_error", {
+          conversationId: conversation.id,
+          provider: provider.id,
+          error: errorMessage(error),
+        });
+      }
+    }
+
+    if (failure) {
+      await this.saveAssistant(assistantId, conversation.id, userMessageId, failure, false, mode, [], retrieval, started);
+      yield { type: "error", message: failure, handoffSuggested: true };
+      return;
+    }
+
+    if (!answered && !text.trim()) {
+      text = notFoundAnswer(bot.companyName);
+      for (const w of words(text)) yield { type: "delta", text: w };
+    }
+
+    const parsed = parseCitations(text, sources.length);
+    const citations: Citation[] = answered
+      ? parsed.used.map((n) => {
+          const s = sources[n - 1] as SourceRef;
+          return { n, chunkId: s.chunkId, documentId: s.documentId, title: s.title, section: s.section };
+        })
+      : [];
+    const finalText = answered ? parsed.text : text.trim();
+
+    await this.saveAssistant(assistantId, conversation.id, userMessageId, finalText, answered, mode, citations, retrieval, started);
+    logger.info("chat.answer", {
+      conversationId: conversation.id,
+      question: input.message,
+      answered,
+      mode,
+      coverage: Number(retrieval.confidence.coverage.toFixed(3)),
+      topCosine: retrieval.confidence.topCosine === null ? null : Number(retrieval.confidence.topCosine.toFixed(3)),
+      cited: citations.map((c) => c.n),
+      ms: Date.now() - started,
+    });
+    yield { type: "done", answered, text: finalText, citations, handoffSuggested: !answered };
+  }
+
+  private async saveAssistant(
+    id: string,
+    conversationId: string,
+    replyTo: string,
+    content: string,
+    answered: boolean,
+    mode: AnswerMode,
+    citations: Citation[],
+    retrieval: Awaited<ReturnType<HybridRetriever["search"]>>,
+    started: number,
+  ): Promise<void> {
+    const at = this.deps.now().toISOString();
+    await this.deps.repo.addMessage({
+      id,
+      conversationId,
+      role: "assistant",
+      content,
+      createdAt: at,
+      replyTo,
+      answered,
+      mode,
+      citations,
+      retrieved: retrieval.passages.map((p) => ({ chunkId: p.chunkId, score: Number(p.score.toFixed(5)) })),
+      latencyMs: Date.now() - started,
+    });
+    await this.deps.repo.touchConversation(conversationId, at);
+  }
+}

@@ -1,0 +1,61 @@
+Privacy and ride data
+=====================
+
+This article describes what data the Kitebird Ride app and your bike collect, how long we keep it and how you can control it. It is a plain-language summary and not a replacement for our full privacy policy.
+
+What we collect
+---------------
+
+* Account details: your name, email address and shipping address.
+* Order and payment information, handled securely. We do not store your full card number.
+* Bike data: serial number, firmware version, battery health and error codes.
+* Ride data: distance, speed, assist mode and, if enabled, the GPS route.
+
+Ride history
+------------
+
+GPS routes are stored only if "Ride history" is enabled. It is off until you switch it on in the app under Settings > Privacy. If you turn it off, new rides are not recorded with a route, although basic totals such as distance still appear on your bike's trip counter. Turning it off does not delete routes already saved. You can delete these separately.
+
+Find My Bike
+------------
+
+Find My Bike shows the last place your phone was connected to your bike. This location is stored for 7 days and then removed automatically. Only the account that registered the bike can see it.
+
+We do not track your bike in real time. The bike does not contain a mobile data connection, so the location comes from your phone.
+
+Who sees your data
+------------------
+
+Your data is not sold. We share it only with:
+
+* Service providers who help us run the shop and the app, under contract.
+* Partner shops or mobile mechanics when you book a service.
+* Authorities when we are required to do so by law.
+
+Marketing emails are optional and you can unsubscribe at any time using the link in each message.
+
+Exporting your data
+-------------------
+
+You can download a copy of your data:
+
+1. Open Settings > Privacy > Export.
+2. Choose what to include: account, orders, ride history.
+3. Confirm. We email you a download link when the file is ready.
+
+The file is prepared as a ZIP containing readable files. Link availability is limited, so download it soon after you receive the email.
+
+Deleting your data
+------------------
+
+Delete your account in Settings > Privacy. Ride data is deleted within 30 days. Order records needed for tax and warranty purposes may be kept for the period required by law.
+
+Security
+--------
+
+Data is encrypted in transit. Turn on 2-step verification for extra protection (see "Account and sign-in"). Kitebird staff will never ask for your password or full card number.
+
+Questions
+---------
+
+Email support@kitebird.example with "Privacy" in the subject line.

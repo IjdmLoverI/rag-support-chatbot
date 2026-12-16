@@ -1,0 +1,139 @@
+import { describe, expect, it, vi } from "vitest";
+import { checkCredentials, createSessionToken, readCookie, sessionCookie, verifySessionToken } from "@/lib/auth/session";
+import { loadConfig } from "@/lib/config";
+import type { TicketRecord } from "@/lib/db/types";
+import { decideCors } from "@/lib/http/cors";
+import { clientIp } from "@/lib/http/request";
+import { EmailNotifier, formatTicketMessage, NotifyError, SlackNotifier, TelegramNotifier } from "@/lib/handoff/notifiers";
+import { createNotifiers } from "@/lib/handoff/service";
+
+const ticket: TicketRecord = {
+  id: "t1",
+  ref: "KB-1001",
+  conversationId: "c1",
+  botId: "kitebird",
+  email: "sam@example.com",
+  name: "Sam",
+  question: "Can I pay with crypto?",
+  status: "open",
+  transcript: [
+    { role: "user", content: "Can I pay with crypto?", createdAt: "2026-11-01T10:00:00.000Z" },
+    { role: "assistant", content: "I couldn't find that in the help centre.", createdAt: "2026-11-01T10:00:02.000Z" },
+  ],
+  createdAt: "2026-11-01T10:01:00.000Z",
+  updatedAt: "2026-11-01T10:01:00.000Z",
+};
+
+const okFetch = () => vi.fn(async () => new Response("ok", { status: 200 })) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+
+describe("notifiers (network mocked)", () => {
+  const message = formatTicketMessage(ticket, "http://localhost:3201");
+
+  it("formats a readable ticket message with a link to the inbox", () => {
+    expect(message.subject).toBe("[KB-1001] Can I pay with crypto?");
+    expect(message.text).toContain("Sam <sam@example.com>");
+    expect(message.text).toContain("Customer: Can I pay with crypto?");
+    expect(message.text).toContain("http://localhost:3201/admin/inbox?ticket=t1");
+  });
+
+  it("posts to a Slack incoming webhook", async () => {
+    const f = okFetch();
+    await new SlackNotifier("https://hooks.slack.test/T/B/X", f).send(ticket, message);
+    const [url, init] = f.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://hooks.slack.test/T/B/X");
+    expect(JSON.parse(String(init.body)).text).toContain("KB-1001");
+  });
+
+  it("calls Telegram sendMessage as plain text", async () => {
+    const f = okFetch();
+    await new TelegramNotifier("123:abc", "-100200", f, "https://tg.test").send(ticket, message);
+    const [url, init] = f.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://tg.test/bot123:abc/sendMessage");
+    const body = JSON.parse(String(init.body));
+    expect(body.chat_id).toBe("-100200");
+    expect(body).not.toHaveProperty("parse_mode");
+  });
+
+  it("sends email with reply-to set to the visitor", async () => {
+    const f = okFetch();
+    await new EmailNotifier({ apiKey: "re_test", from: "bot@kitebird.example", to: "a@kitebird.example, b@kitebird.example" }, f, "https://mail.test/emails").send(ticket, message);
+    const [, init] = f.mock.calls[0] as [string, RequestInit];
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer re_test");
+    const body = JSON.parse(String(init.body));
+    expect(body.to).toEqual(["a@kitebird.example", "b@kitebird.example"]);
+    expect(body.reply_to).toBe("sam@example.com");
+  });
+
+  it("raises NotifyError on a non-2xx answer", async () => {
+    const f = vi.fn(async () => new Response("bad", { status: 500 })) as unknown as typeof fetch;
+    await expect(new SlackNotifier("https://hooks.slack.test/x", f).send(ticket, message)).rejects.toBeInstanceOf(NotifyError);
+  });
+
+  it("uses live adapters only for channels with keys", () => {
+    const notifiers = createNotifiers(loadConfig({ SLACK_WEBHOOK_URL: "https://hooks.slack.test/x", TELEGRAM_BOT_TOKEN: "t" }));
+    expect(notifiers.map((n) => [n.channel, n.live])).toEqual([
+      ["slack", true],
+      ["telegram", false],
+      ["email", false],
+    ]);
+  });
+});
+
+describe("admin session tokens", () => {
+  const secret = "s3cret";
+
+  it("round-trips and expires", () => {
+    const token = createSessionToken("admin@kitebird.example", secret, 0);
+    expect(verifySessionToken(token, secret, 1000)?.sub).toBe("admin@kitebird.example");
+    expect(verifySessionToken(token, secret, 13 * 3600 * 1000)).toBeNull();
+  });
+
+  it("rejects tampering and other secrets", () => {
+    const token = createSessionToken("admin@kitebird.example", secret, 0);
+    const [body, sig] = token.split(".");
+    const forged = Buffer.from(JSON.stringify({ sub: "evil", exp: 9e9 })).toString("base64url");
+    expect(verifySessionToken(`${forged}.${sig}`, secret, 0)).toBeNull();
+    expect(verifySessionToken(`${body}.${sig}`, "other", 0)).toBeNull();
+    expect(verifySessionToken("garbage", secret, 0)).toBeNull();
+  });
+
+  it("checks credentials case-insensitively for the email only", () => {
+    const expected = { email: "Admin@Kitebird.example", password: "pw" };
+    expect(checkCredentials("admin@kitebird.example", "pw", expected)).toBe(true);
+    expect(checkCredentials("admin@kitebird.example", "PW", expected)).toBe(false);
+    expect(checkCredentials("admin@kitebird.example", "pw", {})).toBe(false);
+  });
+
+  it("builds an HttpOnly SameSite cookie and reads it back", () => {
+    const cookie = sessionCookie("abc.def", true);
+    expect(cookie).toMatch(/HttpOnly/);
+    expect(cookie).toMatch(/SameSite=Lax/);
+    expect(cookie).toMatch(/Secure/);
+    expect(readCookie("a=1; ragbot_admin=abc.def; b=2", "ragbot_admin")).toBe("abc.def");
+  });
+});
+
+describe("CORS and client IP", () => {
+  const app = "http://localhost:3201";
+
+  it("allows listed origins with exact headers and blocks the rest", () => {
+    const ok = decideCors("http://localhost:3211", app, ["http://localhost:3211"]);
+    expect(ok.allowed).toBe(true);
+    expect(ok.headers["Access-Control-Allow-Origin"]).toBe("http://localhost:3211");
+    expect(ok.headers.Vary).toBe("Origin");
+    const blocked = decideCors("https://evil.example", app, ["http://localhost:3211"]);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.headers).not.toHaveProperty("Access-Control-Allow-Origin");
+  });
+
+  it("treats same-origin and origin-less requests as allowed without CORS headers", () => {
+    expect(decideCors(app, app, []).allowed).toBe(true);
+    expect(decideCors(null, app, [])).toEqual({ allowed: true, headers: {}, origin: null });
+  });
+
+  it("uses the last X-Forwarded-For hop unless a proxy is trusted", () => {
+    const req = new Request("http://x", { headers: { "x-forwarded-for": "6.6.6.6, 10.0.0.2" } });
+    expect(clientIp(req, false)).toBe("10.0.0.2");
+    expect(clientIp(req, true)).toBe("6.6.6.6");
+  });
+});
