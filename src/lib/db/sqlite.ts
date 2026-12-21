@@ -601,6 +601,12 @@ export class SqliteRepository implements Repository {
     return rows.map(toOutbox);
   }
 
+  async clearVisitorData(): Promise<void> {
+    this.db.transaction(() => {
+      for (const table of ["outbox", "tickets", "messages", "conversations"]) this.db.exec(`DELETE FROM ${table}`);
+    })();
+  }
+
   async getAnalytics(sinceIso: string, days: number): Promise<AnalyticsSnapshot> {
     const one = (sql: string, ...params: unknown[]) =>
       Number((this.db.prepare(sql).get(...params) as { n: number | null }).n ?? 0);

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ChatInputError } from "@/lib/chat/service";
 import { getContainer } from "@/lib/container";
 import { errorMessage } from "@/lib/guard/logger";
+import { redactPii } from "@/lib/guard/pii";
 import { badBody, errorJson, preflight, readJson, widgetCors } from "@/lib/http/request";
 import { sseEvent } from "@/lib/http/sse";
 
@@ -51,7 +52,8 @@ export async function POST(request: Request) {
     });
   }
 
-  const message = body.message.trim();
+  // On a public demo, emails, phone and card numbers are cut out before anything is stored.
+  const message = config.PUBLIC_DEMO ? redactPii(body.message.trim()) : body.message.trim();
   if (!message) return errorJson(400, "empty_message", "Type a question first.", cors.headers);
   if (message.length > config.MAX_MESSAGE_CHARS) {
     return errorJson(

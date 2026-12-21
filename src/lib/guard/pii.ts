@@ -38,6 +38,12 @@ export function redactPii(text: string): string {
     );
 }
 
+/** Keeps enough of an address to recognise your own ("a***@example.com"). */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  return `${email.slice(0, 1)}***${email.slice(at)}`;
+}
+
 /** Deep-redacts every string inside a log context object. */
 export function redactValue(value: unknown, depth = 0): unknown {
   if (typeof value === "string") return redactPii(value);

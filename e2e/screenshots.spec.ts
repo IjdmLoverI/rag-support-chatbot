@@ -1,11 +1,52 @@
 import path from "node:path";
 import { devices, expect, test, type Page } from "@playwright/test";
+import sharp from "sharp";
 import { ask, CUSTOMER_SITE, signIn, widget } from "./helpers";
 
 const OUT = path.resolve(import.meta.dirname, "..", "docs", "screenshots");
 const shot = (page: Page, name: string, fullPage = false) => page.screenshot({ path: path.join(OUT, name), fullPage, animations: "disabled" });
 
 test.describe.configure({ mode: "serial" });
+
+/** The README animation: a cited answer, then a question for a person, as a short looping GIF. */
+test("demo.gif", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1000, height: 660 }, colorScheme: "light", reducedMotion: "reduce" });
+  const page = await context.newPage();
+  const frames: Buffer[] = [];
+  const delay: number[] = [];
+  const frame = async (ms: number) => {
+    frames.push(await page.screenshot({ animations: "disabled", caret: "hide" }));
+    delay.push(ms);
+  };
+  const typeSlowly = async (text: string) => {
+    for (let end = 8; end < text.length + 8; end += 8) {
+      await widget(page).input.fill(text.slice(0, end));
+      await frame(110);
+    }
+  };
+
+  await page.goto(CUSTOMER_SITE);
+  await expect(widget(page).launcher).toBeVisible();
+  await frame(1200);
+  await widget(page).launcher.click();
+  await page.waitForTimeout(300);
+  await frame(900);
+  await typeSlowly("How long does a full charge take for the Glide?");
+  await ask(page, "How long does a full charge take for the Glide?");
+  await frame(3200);
+  await typeSlowly("Do you sell electric skateboards?");
+  await ask(page, "Do you sell electric skateboards?");
+  await frame(2600);
+  await widget(page).lastAnswer.getByRole("button", { name: "Talk to a person" }).click();
+  await frame(900);
+  await page.getByLabel("Your email (required)").fill("alex@example.com");
+  await frame(1100);
+  await page.getByRole("button", { name: "Send to support" }).click();
+  await expect(page.getByRole("heading", { name: "Request sent" })).toBeVisible();
+  await frame(3000);
+  await sharp(frames, { join: { animated: true } }).gif({ delay, loop: 0, colours: 128 }).toFile(path.join(OUT, "demo.gif"));
+  await context.close();
+});
 
 test("widget on the customer site, desktop", async ({ page }) => {
   await page.goto(CUSTOMER_SITE);

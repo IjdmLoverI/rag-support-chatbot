@@ -221,7 +221,7 @@ export class ChatWidget {
       id: "kb-input",
       rows: "1",
       maxlength: String(this.config.maxMessageChars),
-      placeholder: "Ask about orders, bikes, returns…",
+      placeholder: "Ask a question…",
       autocomplete: "off",
     });
     this.sendButton = h("button", { class: "send", type: "submit", "aria-label": "Send message", html: icons.send });
@@ -409,7 +409,7 @@ export class ChatWidget {
           this.scrollToEnd();
         } else if (event.type === "done") {
           bot.text = event.text;
-          bot.answered = event.answered;
+          bot.answered = event.answered ?? undefined;
         } else if (event.type === "error") {
           bot.text = event.message;
           bot.error = true;
@@ -483,7 +483,9 @@ export class ChatWidget {
       "kb-email",
       "Your email (required)",
       h("input", { type: "email", name: "email", autocomplete: "email", required: true, maxlength: "200" }),
-      "We only use it to reply to this question.",
+      this.config.publicDemo
+        ? "Public demo: the address is masked before it is saved, and nobody will write to you."
+        : "We only use it to reply to this question.",
     );
     const name = field("kb-name", "Name (optional)", h("input", { type: "text", name: "name", autocomplete: "name", maxlength: "120" }));
     const questionInput = h("textarea", { name: "question", required: true, maxlength: "2000" });
@@ -532,7 +534,9 @@ export class ChatWidget {
         });
         this.state.messages.push({
           role: "bot",
-          text: `I've passed your question to our support team (ticket ${ticket.ref}). They will reply to ${emailValue}.`,
+          text: this.config.publicDemo
+            ? `Your question is in the demo inbox as ticket ${ticket.ref}. On a live site the support team would now reply by email.`
+            : `I've passed your question to our support team (ticket ${ticket.ref}). They will reply to ${emailValue}.`,
         });
         this.store.save(this.state);
         this.showHandoffSuccess(ticket.ref, emailValue);
@@ -556,7 +560,7 @@ export class ChatWidget {
       h("div", { class: "success-icon", html: icons.check }),
       h("h3", { tabindex: "-1", id: "kb-success-title" }, "Request sent"),
       h("p", {}, "Your ticket number is ", h("span", { class: "ticket-ref" }, ref), "."),
-      h("p", {}, `We'll reply to ${email}.`),
+      h("p", {}, this.config.publicDemo ? "This is a demo, so nobody will write back. The ticket is in the admin inbox." : `We'll reply to ${email}.`),
       back,
     );
     this.body.replaceChildren(view);

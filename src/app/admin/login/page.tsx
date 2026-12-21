@@ -13,8 +13,12 @@ export default async function LoginPage() {
   if (await getAdminSession()) redirect("/admin");
   const { config } = await getContainer();
   const configured = Boolean(config.ADMIN_EMAIL && config.ADMIN_PASSWORD);
-  // Only true on a local instance: a public production deployment refuses the demo password.
-  const demoCredentials = config.ADMIN_PASSWORD === EXAMPLE_ADMIN_PASSWORD;
+  // Only on a local instance or a read-only public demo: any other public deployment refuses the
+  // published password.
+  const demo =
+    config.ADMIN_EMAIL && config.ADMIN_PASSWORD === EXAMPLE_ADMIN_PASSWORD
+      ? { email: config.ADMIN_EMAIL, password: config.ADMIN_PASSWORD }
+      : undefined;
   return (
     <main className="grid min-h-screen place-items-center px-4 py-10">
       <div className="w-full max-w-sm">
@@ -26,13 +30,9 @@ export default async function LoginPage() {
         </div>
         <div className="card p-6">
           <h1 className="text-xl font-bold">Sign in to the admin</h1>
-          {demoCredentials && (
-            <p className="mt-1 text-sm text-muted">
-              Demo credentials live in <code className="font-mono">.env.example</code>.
-            </p>
-          )}
+          {demo && <p className="mt-1 text-sm text-muted">This is a demo: the sign-in details are filled in for you.</p>}
           {configured ? (
-            <LoginForm />
+            <LoginForm demo={demo} />
           ) : (
             <p role="alert" className="mt-4 rounded-lg bg-warn-soft p-3 text-sm text-warn">
               Set ADMIN_EMAIL and ADMIN_PASSWORD in <code className="font-mono">.env</code> and restart the server.

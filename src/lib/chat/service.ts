@@ -7,7 +7,7 @@ import { parseCitations } from "@/lib/llm/citations";
 import { notFoundAnswer } from "@/lib/llm/extractive";
 import { NO_ANSWER_PREFIX, type ChatTurn } from "@/lib/llm/prompt";
 import { ProviderRefusalError, type AnswerProvider } from "@/lib/llm/types";
-import type { HybridRetriever } from "@/lib/search/retriever";
+import type { HybridRetriever, RetrievedPassage } from "@/lib/search/retriever";
 import { tokenize } from "@/lib/search/tokenize";
 
 export interface SourceRef {
@@ -29,7 +29,8 @@ export type ChatEvent =
       sources: SourceRef[];
     }
   | { type: "delta"; text: string }
-  | { type: "done"; answered: boolean; text: string; citations: Citation[]; handoffSuggested: boolean }
+  /** `answered` is null for small talk: neither answered from the docs nor missing from them. */
+  | { type: "done"; answered: boolean | null; text: string; citations: Citation[]; handoffSuggested: boolean }
   | { type: "error"; message: string; handoffSuggested: boolean };
 
 export interface ChatInput {
@@ -64,6 +65,16 @@ const REFUSAL_TEXT =
   "I can't help with that one here. If it's about your order or your bike, a person from our support team can take it from here.";
 const FAILURE_TEXT =
   "Sorry, I'm having trouble answering right now. Leave your email and a person from our support team will follow up.";
+
+const GREETING = /^\W*(hi|hello|hey|good (morning|afternoon|evening))( there| again)?\W*$/i;
+const THANKS = /^\W*(ok(ay)?|great|perfect)?\W*(thanks|thank you|thx|cheers)( a lot| very much| so much)?\W*$/i;
+
+/** A reply to a bare greeting or thank-you, which is not a question the docs could cover. */
+export function smallTalk(message: string, companyName: string): string | null {
+  if (GREETING.test(message)) return `Hi! Ask me anything about ${companyName}. I answer from the help centre and show you where each answer comes from.`;
+  if (THANKS.test(message)) return "You're welcome! Is there anything else I can help with?";
+  return null;
+}
 
 const CONTINUATION = /^\s*(and|but|also|or|so|then|what about|how about|same (for|with))\b/i;
 // "there" and "that" are left out: "is there a warranty?" and "is it true that..." stand alone.
@@ -149,6 +160,16 @@ export class ChatService {
       retrieved: [],
       latencyMs: null,
     });
+
+    const chat = smallTalk(input.message, bot.companyName);
+    if (chat) {
+      const messageId = randomUUID();
+      yield { type: "meta", conversationId: conversation.id, messageId, mode: "none", modeLabel: provider.label, sources: [] };
+      yield { type: "delta", text: chat };
+      await this.saveAssistant(messageId, conversation.id, userMessageId, chat, null, null, [], [], started);
+      yield { type: "done", answered: null, text: chat, citations: [], handoffSuggested: false };
+      return;
+    }
 
     const retrieval = await retriever.search(retrievalQuery(input.message, history), {
       limit: this.deps.passageCount ?? 5,
@@ -238,13 +259,13 @@ export class ChatService {
       // unanswered, so analytics count it in neither and the transcript shows it was cut off.
       const partial = parseCitations((decided ? text : pending).trim(), sources.length);
       const citations = partial.used.map((n) => citationFor(n, sources));
-      await this.saveAssistant(assistantId, conversation.id, userMessageId, partial.text, null, mode, citations, retrieval, started);
+      await this.saveAssistant(assistantId, conversation.id, userMessageId, partial.text, null, mode, citations, retrieval.passages, started);
       logger.info("chat.abandoned", { conversationId: conversation.id, mode, chars: partial.text.length, ms: Date.now() - started });
       return;
     }
 
     if (failure) {
-      await this.saveAssistant(assistantId, conversation.id, userMessageId, failure, false, mode, [], retrieval, started);
+      await this.saveAssistant(assistantId, conversation.id, userMessageId, failure, false, mode, [], retrieval.passages, started);
       yield { type: "error", message: failure, handoffSuggested: true };
       return;
     }
@@ -258,7 +279,7 @@ export class ChatService {
     const citations: Citation[] = answered ? parsed.used.map((n) => citationFor(n, sources)) : [];
     const finalText = answered ? parsed.text : text.trim();
 
-    await this.saveAssistant(assistantId, conversation.id, userMessageId, finalText, answered, mode, citations, retrieval, started);
+    await this.saveAssistant(assistantId, conversation.id, userMessageId, finalText, answered, mode, citations, retrieval.passages, started);
     logger.info("chat.answer", {
       conversationId: conversation.id,
       question: input.message,
@@ -277,11 +298,12 @@ export class ChatService {
     conversationId: string,
     replyTo: string,
     content: string,
-    /** null: the visitor left before the answer finished. */
+    /** null: small talk, or the visitor left before the answer finished. */
     answered: boolean | null,
-    mode: AnswerMode,
+    /** null: small talk. */
+    mode: AnswerMode | null,
     citations: Citation[],
-    retrieval: Awaited<ReturnType<HybridRetriever["search"]>>,
+    passages: RetrievedPassage[],
     started: number,
   ): Promise<void> {
     const at = this.deps.now().toISOString();
@@ -295,7 +317,7 @@ export class ChatService {
       answered,
       mode,
       citations,
-      retrieved: retrieval.passages.map((p) => ({ chunkId: p.chunkId, score: Number(p.score.toFixed(5)) })),
+      retrieved: passages.map((p) => ({ chunkId: p.chunkId, score: Number(p.score.toFixed(5)) })),
       latencyMs: Date.now() - started,
     });
     await this.deps.repo.touchConversation(conversationId, at);

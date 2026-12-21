@@ -45,6 +45,18 @@ export function errorJson(status: number, error: string, message: string, header
 }
 
 /**
+ * True when the browser says the request comes from this app itself: from APP_URL, or from the
+ * address the visitor opened (localhost and 127.0.0.1 reach the same server). Requests without an
+ * Origin header are not cross-site browser requests.
+ */
+export function isOwnOrigin(request: Request, appOrigin: string): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin || origin === appOrigin) return true;
+  const host = request.headers.get("host");
+  return host !== null && (origin === `http://${host}` || origin === `https://${host}`);
+}
+
+/**
  * CORS for widget endpoints: the global env allowlist plus the bot's own allowlist. Preflights
  * carry no body, so they check against every bot (`anyBot`); the real request then checks its bot.
  */
@@ -54,6 +66,9 @@ export async function widgetCors(
   botId: string | null,
   anyBot = false,
 ): Promise<CorsDecision> {
+  if (isOwnOrigin(request, container.config.appOrigin)) {
+    return { allowed: true, headers: { Vary: "Origin" }, origin: request.headers.get("origin") };
+  }
   const bots = anyBot
     ? await container.repo.listBots()
     : botId

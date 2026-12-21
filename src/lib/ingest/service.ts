@@ -130,6 +130,13 @@ export class IngestionService {
     return true;
   }
 
+  /** Picks up documents a stopped server left half done; without this they show "Indexing" for ever. */
+  async resume(): Promise<number> {
+    const stuck = (await this.deps.repo.listDocuments()).filter((d) => d.status === "queued" || d.status === "processing");
+    for (const d of stuck) this.enqueue(d.id);
+    return stuck.length;
+  }
+
   async reindexAll(): Promise<number> {
     const docs = await this.deps.repo.listDocuments();
     for (const d of docs) await this.reindex(d.id);

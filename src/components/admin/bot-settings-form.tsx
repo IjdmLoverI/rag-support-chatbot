@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { send } from "@/components/admin/send";
 import type { BotRecord } from "@/lib/db/types";
 
 export function BotSettingsForm({ bot }: { bot: BotRecord }) {
@@ -15,7 +16,7 @@ export function BotSettingsForm({ bot }: { bot: BotRecord }) {
     const data = new FormData(event.currentTarget);
     setPending(true);
     setMessage(null);
-    const response = await fetch("/api/admin/bot", {
+    const result = await send("/api/admin/bot", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -29,10 +30,9 @@ export function BotSettingsForm({ bot }: { bot: BotRecord }) {
           .filter(Boolean),
       }),
     });
-    const body = (await response.json().catch(() => ({}))) as { message?: string };
     setPending(false);
-    setMessage(response.ok ? { ok: true, text: "Saved. The widget picks it up on the next page load." } : { ok: false, text: body.message ?? "Could not save." });
-    if (response.ok) router.refresh();
+    setMessage({ ok: result.ok, text: result.ok ? "Saved. The widget picks it up on the next page load." : result.message });
+    if (result.ok) router.refresh();
   }
 
   return (

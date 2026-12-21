@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { CUSTOMER_SITE, expectNoSeriousA11yIssues, widget } from "./helpers";
+import { CUSTOMER_SITE, expectNoSeriousA11yIssues, signIn, widget } from "./helpers";
 
 test("on a phone the widget opens full screen and works as a modal", async ({ page }) => {
   await page.goto(CUSTOMER_SITE);
@@ -23,4 +23,14 @@ test("on a phone the widget opens full screen and works as a modal", async ({ pa
   await page.getByRole("button", { name: "Close chat" }).click();
   await expect(dialog).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.style.overflow)).toBe("");
+});
+
+test("no admin page scrolls sideways on a phone", async ({ page }) => {
+  await signIn(page);
+  for (const path of ["/admin", "/admin/documents", "/admin/conversations", "/admin/inbox", "/admin/outbox", "/admin/settings"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const { content, screen } = await page.evaluate(() => ({ content: document.documentElement.scrollWidth, screen: window.screen.width }));
+    expect(content, path).toBeLessThanOrEqual(screen);
+  }
 });

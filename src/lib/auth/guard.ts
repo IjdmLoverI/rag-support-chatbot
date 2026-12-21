@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { checkSession, readCookie, SESSION_COOKIE, sessionVersion, type SessionPayload } from "@/lib/auth/session";
 import { getContainer, type Container } from "@/lib/container";
-import { errorJson } from "@/lib/http/request";
+import { errorJson, isOwnOrigin } from "@/lib/http/request";
 
 /**
  * The version every valid admin session must carry. It changes when the admin signs out (the
@@ -58,14 +58,16 @@ export async function apiSession(request: Request): Promise<SessionPayload | nul
 /**
  * For admin API routes. Returns an error response, or null when the caller is a signed-in admin.
  * State-changing requests must also come from the app's own origin (CSRF defence on top of
- * the SameSite cookie).
+ * the SameSite cookie). On a public demo the admin is for looking only.
  */
 export async function adminApiGuard(request: Request): Promise<Response | null> {
   const { config } = await getContainer();
   if (!(await apiSession(request))) return errorJson(401, "unauthorized", "Sign in to the admin first.");
   if (request.method !== "GET" && request.method !== "HEAD") {
-    const origin = request.headers.get("origin");
-    if (origin && origin !== config.appOrigin) return errorJson(403, "bad_origin", "Cross-site request blocked.");
+    if (!isOwnOrigin(request, config.appOrigin)) return errorJson(403, "bad_origin", "Cross-site request blocked.");
+    if (config.PUBLIC_DEMO) {
+      return errorJson(403, "read_only", "This public demo is read-only. Run the project on your computer to try this: docker compose up");
+    }
   }
   return null;
 }
