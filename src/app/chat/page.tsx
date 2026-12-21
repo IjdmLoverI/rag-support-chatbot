@@ -9,18 +9,19 @@ export const metadata: Metadata = { title: "Chat" };
 
 /** Full-page hosted chat: the embeddable widget in inline mode, for sharing a direct link. */
 export default async function ChatPage() {
-  const { config } = await getContainer();
+  const { config, repo } = await getContainer();
+  const bot = await repo.getBot(config.BOT_ID);
   return (
     <div className="flex min-h-screen flex-col">
       <header className="mx-auto flex w-full max-w-3xl items-center gap-3 px-4 py-4">
         <Link href="/" className="btn btn-sm" aria-label="Back to the overview">
           <ArrowLeft aria-hidden="true" className="size-4" /> Overview
         </Link>
-        <h1 className="text-lg font-bold">Kitebird help chat</h1>
+        <h1 className="text-lg font-bold">{bot?.companyName ?? config.COMPANY_NAME} help chat</h1>
       </header>
       <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 pb-6">
         <div id="chat-root" className="h-[min(760px,calc(100vh-120px))] min-h-[520px]" />
-        <noscript>The chat needs JavaScript. You can also email support@kitebird.example.</noscript>
+        <noscript>The chat needs JavaScript.</noscript>
       </main>
       <WidgetScript
         botId={config.BOT_ID}

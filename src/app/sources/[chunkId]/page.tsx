@@ -34,7 +34,8 @@ export default async function SourcePage({
 }) {
   const { chunkId } = await params;
   const { doc } = await searchParams;
-  const { repo } = await getContainer();
+  const { config, repo } = await getContainer();
+  const helpCentre = `${(await repo.getBot(config.BOT_ID))?.companyName ?? config.COMPANY_NAME} help centre`;
   const chunk = await repo.getChunk(chunkId);
 
   if (!chunk) {
@@ -43,7 +44,7 @@ export default async function SourcePage({
     const chunks = await repo.listChunks(document.id);
     return (
       <main className="mx-auto max-w-2xl px-4 py-10">
-        <p className="text-sm font-semibold text-accent-text">Kitebird help centre (fictional) &middot; cited document</p>
+        <p className="text-sm font-semibold text-accent-text">{helpCentre} &middot; cited document</p>
         <h1 className="mt-2 text-2xl font-bold">{document.title}</h1>
         <p role="note" className="mt-3 rounded-lg bg-warn-soft p-3 text-sm text-warn">
           The passage this answer quoted has changed since. This is the current version of the document.
@@ -70,7 +71,7 @@ export default async function SourcePage({
   const section = sectionLabel(chunk.documentTitle, chunk.headingPath);
   return (
     <main className="mx-auto max-w-2xl px-4 py-10">
-      <p className="text-sm font-semibold text-accent-text">Kitebird help centre (fictional) &middot; cited passage</p>
+      <p className="text-sm font-semibold text-accent-text">{helpCentre} &middot; cited passage</p>
       <h1 className="mt-2 text-2xl font-bold">{chunk.documentTitle}</h1>
       {section !== chunk.documentTitle && <p className="mt-1 text-muted">{section}</p>}
       <article className="card mt-6 p-6">

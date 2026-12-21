@@ -221,7 +221,7 @@ export class ChatWidget {
       id: "kb-input",
       rows: "1",
       maxlength: String(this.config.maxMessageChars),
-      placeholder: "Ask about orders, bikes, returns…",
+      placeholder: "Ask a question…",
       autocomplete: "off",
     });
     this.sendButton = h("button", { class: "send", type: "submit", "aria-label": "Send message", html: icons.send });

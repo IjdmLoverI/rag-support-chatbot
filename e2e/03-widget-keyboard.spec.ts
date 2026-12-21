@@ -41,7 +41,8 @@ test("a site that is not on the allowlist does not get the widget", async ({ pag
   await page.goto("http://127.0.0.1:3211/");
   await page.waitForTimeout(1500);
   await expect(page.locator("[data-kb-assistant]")).toHaveCount(0);
-  expect(warnings.some((w) => w.includes("[support-assistant] not loaded"))).toBe(true);
+  // The console tells the site owner which address to add.
+  expect(warnings.find((w) => w.includes("[support-assistant] not loaded"))).toContain("http://127.0.0.1:3211 is in its allowed origins");
 });
 
 test("an answer that finishes while the handoff form is open shows up back in the chat", async ({ page }) => {
