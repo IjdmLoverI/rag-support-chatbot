@@ -33,7 +33,7 @@ export interface Citation {
 export type StreamEvent =
   | { type: "meta"; conversationId: string; messageId: string; mode: string; modeLabel: string; sources: Source[] }
   | { type: "delta"; text: string }
-  | { type: "done"; answered: boolean; text: string; citations: Citation[]; handoffSuggested: boolean }
+  | { type: "done"; answered: boolean | null; text: string; citations: Citation[]; handoffSuggested: boolean }
   | { type: "error"; message: string; handoffSuggested: boolean };
 
 export class ApiError extends Error {

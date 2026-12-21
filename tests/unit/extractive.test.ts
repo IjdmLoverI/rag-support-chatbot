@@ -44,6 +44,13 @@ describe("buildExtractiveAnswer", () => {
     expect(answer).toContain("[2]");
   });
 
+  it("does not quote another error code, or a question, as the answer", () => {
+    const table = "| Code | Meaning on the display |\n| --- | --- |\n| E04 | Speed sensor problem |\n| E09 | Display cable problem |";
+    const answer = buildExtractiveAnswer("My display shows E04", [p(`${table}\n\nDoes your display show something else?`)]);
+    expect(answer).toContain("E04");
+    expect(answer).not.toMatch(/E09|something else/);
+  });
+
   it("returns an empty string when nothing overlaps the question", () => {
     expect(buildExtractiveAnswer("skateboards?", [p("Tyre pressure is 50 psi.")])).toBe("");
   });

@@ -67,6 +67,8 @@ export function notFoundAnswer(companyName: string): string {
 
 // Words that shape a question but say nothing about its topic.
 const QUESTION_WORDS = new Set(["many", "much", "long", "way", "need", "want", "know", "tell", "kitebird"].map((w) => tokenize(w)[0] ?? w));
+/** "e04" and "e09" have the same shape: they name two things of one kind. */
+const shape = (term: string) => term.replace(/[0-9]/g, "0");
 const QUANTITY = /\b(how (many|much|long|far|fast|heavy)|cost|price|fee|charge for|percent|discount|minutes?|hours?|days?|years?)\b/i;
 
 /** Quotable units from the top passages, minus anything that addresses the AI. */
@@ -75,8 +77,8 @@ export function extractCandidates(passages: RetrievedPassage[], maxPassages = 4)
   passages.slice(0, maxPassages).forEach((p, pi) => {
     passageUnits(p.text).forEach((unit, order) => {
       if (unit.includes(REDACTED_INSTRUCTION) || scanForInjection(unit).flagged) return;
-      // Lead-ins ("Before you start:") and cross-references ("See Returns.") are not answers.
-      if (/:$/.test(unit) || (/^see\b/i.test(unit) && countWords(unit) < 8) || countWords(unit) < 5) return;
+      // Lead-ins ("Before you start:"), questions and cross-references ("See Returns.") are not answers.
+      if (/[:?]$/.test(unit) || (/^see\b/i.test(unit) && countWords(unit) < 8) || countWords(unit) < 5) return;
       candidates.push({ passage: pi, order, text: unit, terms: new Set(tokenize(unit)), score: 0 });
     });
   });
@@ -117,7 +119,10 @@ export function buildExtractiveAnswer(
     if (lexical === 0 && semantic < 0.45) return;
     const rankBonus = 0.15 * (1 - c.passage / 4);
     const numberBonus = wantsNumber && /\d/.test(c.text) ? 0.12 : 0;
-    const codeBonus = codes.some((t) => c.terms.has(t)) ? 0.5 : 0;
+    const hasCode = codes.some((t) => c.terms.has(t));
+    // Asked about E04, a line about E09 is wrong however similar it looks.
+    if (!hasCode && codes.some((q) => [...c.terms].some((t) => shape(t) === shape(q)))) return;
+    const codeBonus = hasCode ? 0.5 : 0;
     c.score = lexical + semantic + rankBonus + numberBonus + codeBonus;
   });
 

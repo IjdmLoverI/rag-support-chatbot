@@ -48,6 +48,20 @@ describe("POST /api/chat", () => {
     expect(messages[1]?.citations.length).toBe(done.citations.length);
   });
 
+  it("answers a greeting or a thank-you without calling it a gap in the docs", async () => {
+    const events = await readEvents(await ask("Hello there!"));
+    const { conversationId } = events[0]?.data as { conversationId: string };
+    expect(events.at(-1)?.data).toMatchObject({ answered: null, handoffSuggested: false, citations: [] });
+    expect((events.at(-1)?.data as { text: string }).text).toMatch(/^Hi! Ask me anything about Kitebird/);
+
+    const thanks = await readEvents(await ask("ok, thanks a lot", { conversationId }));
+    expect((thanks.at(-1)?.data as { text: string }).text).toMatch(/welcome/);
+    expect((await container.repo.getAnalytics("2000-01-01", 14)).unansweredQuestions.map((q) => q.question)).not.toContain("Hello there!");
+
+    const question = await readEvents(await ask("Hi, how long does a full charge take?"));
+    expect(question.at(-1)?.data).toMatchObject({ answered: true });
+  });
+
   it("continues the same conversation and uses earlier turns for short follow-ups", async () => {
     const first = await readEvents(await ask("What tyre pressure should I use on the Trail?"));
     const conversationId = (first[0]?.data as { conversationId: string }).conversationId;

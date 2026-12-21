@@ -409,7 +409,7 @@ export class ChatWidget {
           this.scrollToEnd();
         } else if (event.type === "done") {
           bot.text = event.text;
-          bot.answered = event.answered;
+          bot.answered = event.answered ?? undefined;
         } else if (event.type === "error") {
           bot.text = event.message;
           bot.error = true;
