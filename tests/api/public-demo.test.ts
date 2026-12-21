@@ -78,7 +78,8 @@ describe("public demo", () => {
     expect(response.status).toBe(201);
 
     const stored = JSON.stringify([await c.repo.listMessages(conversationId), await c.repo.listTickets(), await c.repo.listOutbox(10)]);
-    expect(stored).not.toMatch(/jane|doe|555/i);
+    // The whole phone number, not just "555": random ids contain those digits now and then.
+    expect(stored).not.toMatch(/jane|doe|415\D{0,3}555/i);
     expect((await c.repo.listTickets())[0]).toMatchObject({ email: "j***@example.com", name: "J***" });
   });
 
