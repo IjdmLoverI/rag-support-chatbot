@@ -246,7 +246,7 @@ export function DocumentsManager({ initialDocuments, initialEmbedder, maxUploadM
           Upload your help-centre files, add a URL, or import the bundled Kitebird sample help centre to try the bot.
         </EmptyState>
       ) : (
-        <div className="card overflow-x-auto">
+        <div className="card relative overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
             <caption className="sr-only">Indexed documents</caption>
             <thead className="border-b border-line text-xs tracking-wide text-muted uppercase">

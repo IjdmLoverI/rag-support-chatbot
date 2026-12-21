@@ -26,7 +26,7 @@ export default async function ChatPage() {
       <WidgetScript
         botId={config.BOT_ID}
         inlineTarget="#chat-root"
-        suggestions={["How long does a full charge take?", "Can I return a bike I've ridden?", "My display shows E04"]}
+        suggestions={["How long does a full charge take?", "Can I take the battery on a plane?", "My display shows E04"]}
       />
     </div>
   );
