@@ -3,6 +3,7 @@
 import { AlertTriangle, FileUp, Link2, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { send } from "@/components/admin/send";
 import type { DocumentRecord } from "@/lib/db/types";
 import type { EmbedderStatus } from "@/lib/embeddings/types";
 import { formatBytes, formatDateTime } from "@/lib/format";
@@ -27,12 +28,6 @@ interface Notice {
   text: string;
 }
 
-async function call(url: string, init?: RequestInit): Promise<{ ok: boolean; body: Record<string, unknown> }> {
-  const response = await fetch(url, init);
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  return { ok: response.ok, body };
-}
-
 function StatusBadge({ doc }: { doc: DocumentRecord }) {
   if (doc.status === "ready") return <Badge tone="ok">Ready</Badge>;
   if (doc.status === "failed") return <Badge tone="danger">Failed</Badge>;
@@ -54,7 +49,7 @@ export function DocumentsManager({ initialDocuments, initialEmbedder, maxUploadM
   const fileInput = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
-    const { ok, body } = await call("/api/admin/documents");
+    const { ok, body } = await send("/api/admin/documents");
     if (ok) {
       setDocuments(body.documents as DocumentRecord[]);
       setEmbedder((body.embedder as EmbedderStatus | null) ?? null);
@@ -76,7 +71,7 @@ export function DocumentsManager({ initialDocuments, initialEmbedder, maxUploadM
     setBusy("upload");
     setNotice(null);
     try {
-      const { body } = await call("/api/admin/documents", { method: "POST", body: form });
+      const { body } = await send("/api/admin/documents", { method: "POST", body: form });
       const results = (body.results as { filename: string; ok: boolean; duplicate?: boolean; error?: string }[]) ?? [];
       const added = results.filter((r) => r.ok && !r.duplicate).length;
       const dupes = results.filter((r) => r.duplicate).length;
@@ -101,7 +96,7 @@ export function DocumentsManager({ initialDocuments, initialEmbedder, maxUploadM
     setBusy("url");
     setNotice(null);
     try {
-      const { ok, body } = await call("/api/admin/documents/url", {
+      const { ok, body } = await send("/api/admin/documents/url", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ url }),
@@ -122,7 +117,7 @@ export function DocumentsManager({ initialDocuments, initialEmbedder, maxUploadM
     setBusy(label);
     setNotice(null);
     try {
-      const { ok, body } = await call(url, { method });
+      const { ok, body } = await send(url, { method });
       setNotice(
         ok
           ? { tone: "ok", text: String(body.message ?? success ?? "Done.") }

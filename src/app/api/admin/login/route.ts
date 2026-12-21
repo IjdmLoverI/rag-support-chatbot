@@ -2,7 +2,7 @@ import { z } from "zod";
 import { currentSessionVersion } from "@/lib/auth/guard";
 import { checkCredentials, createSessionToken, sessionCookie } from "@/lib/auth/session";
 import { getContainer } from "@/lib/container";
-import { badBody, errorJson, json, readJson } from "@/lib/http/request";
+import { badBody, errorJson, isOwnOrigin, json, readJson } from "@/lib/http/request";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,8 +13,7 @@ export async function POST(request: Request) {
   const container = await getContainer();
   const { config, limits, logger, now } = container;
 
-  const origin = request.headers.get("origin");
-  if (origin && origin !== config.appOrigin) return errorJson(403, "bad_origin", "Cross-site request blocked.");
+  if (!isOwnOrigin(request, config.appOrigin)) return errorJson(403, "bad_origin", "Cross-site request blocked.");
 
   const limit = limits.login.check(`login:${container.clientKey(request)}`);
   const failures = limits.loginFailures.peek("all");
