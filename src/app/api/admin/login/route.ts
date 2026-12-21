@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { currentSessionVersion } from "@/lib/auth/guard";
 import { checkCredentials, createSessionToken, sessionCookie } from "@/lib/auth/session";
+import { EXAMPLE_ADMIN_PASSWORD } from "@/lib/config";
 import { getContainer } from "@/lib/container";
 import { badBody, errorJson, isOwnOrigin, json, readJson } from "@/lib/http/request";
 
@@ -15,12 +16,16 @@ export async function POST(request: Request) {
 
   if (!isOwnOrigin(request, config.appOrigin)) return errorJson(403, "bad_origin", "Cross-site request blocked.");
 
-  const limit = limits.login.check(`login:${container.clientKey(request)}`);
-  const failures = limits.loginFailures.peek("all");
-  if (!limit.allowed || !failures.allowed) {
-    return errorJson(429, "rate_limited", "Too many sign-in attempts. Try again later.", {
-      "Retry-After": String(Math.max(limit.retryAfterSeconds, failures.retryAfterSeconds)),
-    });
+  // A public demo prints its password on the sign-in page: there is nothing to guess, and a
+  // limit would only let one visitor lock the others out.
+  if (!(config.PUBLIC_DEMO && config.ADMIN_PASSWORD === EXAMPLE_ADMIN_PASSWORD)) {
+    const limit = limits.login.check(`login:${container.clientKey(request)}`);
+    const failures = limits.loginFailures.peek("all");
+    if (!limit.allowed || !failures.allowed) {
+      return errorJson(429, "rate_limited", "Too many sign-in attempts. Try again later.", {
+        "Retry-After": String(Math.max(limit.retryAfterSeconds, failures.retryAfterSeconds)),
+      });
+    }
   }
 
   if (!config.ADMIN_EMAIL || !config.ADMIN_PASSWORD) {

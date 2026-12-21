@@ -9,6 +9,8 @@ export const e2eEnv = {
   APP_URL: `http://localhost:${APP_PORT}`,
   CUSTOMER_SITE_URL: `http://localhost:${SITE_PORT}`,
   DATABASE_PATH: ".data/e2e.sqlite",
+  // The main flow uploads the documents itself, so it starts from an empty database.
+  DEMO_DATA: "false",
   EMBEDDINGS_PROVIDER: "hash",
   LLM_PROVIDER: "demo",
   DEMO_STREAM_DELAY_MS: "4",

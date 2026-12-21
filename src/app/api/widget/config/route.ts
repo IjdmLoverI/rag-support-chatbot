@@ -26,6 +26,7 @@ export async function GET(request: Request) {
       mode: container.provider.id,
       modeLabel: container.provider.label,
       demo: container.provider.id === "demo",
+      publicDemo: container.config.PUBLIC_DEMO,
       maxMessageChars: container.config.MAX_MESSAGE_CHARS,
     },
     { headers: cors.headers },

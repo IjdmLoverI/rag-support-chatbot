@@ -8,7 +8,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Sign-out moves the session epoch, so the cookie stops working everywhere, including any copy
- * of it. That signs out every admin session, which is the point after a suspected leak.
+ * of it. That signs out every admin session, which is the point after a suspected leak. On a
+ * public demo the guard refuses writes, so there it only clears this visitor's cookie.
  */
 export async function POST(request: Request) {
   const denied = await adminApiGuard(request);

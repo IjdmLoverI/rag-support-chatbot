@@ -9,6 +9,8 @@ export interface WidgetConfig {
   mode: string;
   modeLabel: string;
   demo: boolean;
+  /** A demo open to strangers: contact details are masked and nobody writes back. */
+  publicDemo: boolean;
   maxMessageChars: number;
 }
 
