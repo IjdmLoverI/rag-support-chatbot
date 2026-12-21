@@ -43,6 +43,7 @@ sequenceDiagram
 | `src/lib/chat/service.ts` | One chat turn end to end, as a stream of typed events |
 | `src/lib/guard/*` | PII redaction for logs, prompt-injection heuristics, rate limiter, JSON logger |
 | `src/lib/handoff/*` | Tickets and the Slack / Telegram / email notifiers, with a demo outbox |
+| `src/lib/startup.ts`, `src/lib/demo/*` | What runs once at start: resume half-indexed documents, load the model, fill or reset the demo data |
 | `src/lib/db/*` | `Repository` interface and the SQLite implementation (better-sqlite3) |
 | `src/widget/*` | The embeddable widget, bundled by esbuild into `public/widget.js` |
 | `src/app/*` | Next.js App Router: API routes, hosted chat, source viewer, admin |

@@ -7,17 +7,18 @@ wants a host with a persistent disk and a long-running Node process.
 
 Render, Railway, Fly.io or any VPS:
 
-1. Node 24, `npm ci`, `npm run build`, `npm run start` (port 3201, or set `-p`).
-2. Mount a persistent volume and point `DATABASE_PATH` (for example `/data/app.sqlite`) and
-   `MODEL_CACHE_DIR` (for example `/data/models`) at it.
+1. Build the image from the `Dockerfile` and run it (port 3201). The embedding model is inside.
+   Without Docker: Node 24, `npm ci`, `npm run build`, `npm run start`.
+2. Mount a persistent volume at `/data`: the image keeps the database in `/data/app.sqlite`. Without
+   Docker, set `DATABASE_PATH` and `MODEL_CACHE_DIR` to folders that survive a deploy.
 3. Set `APP_URL` to the public URL, `SESSION_SECRET` to a random 32-byte hex string, real
    `ADMIN_EMAIL` / `ADMIN_PASSWORD`, `WIDGET_ALLOWED_ORIGINS` to the customer sites, and tell
    the rate limiter how to find the visitor's address (next section).
    A production server on a non-localhost `APP_URL` refuses to start with the example
    `SESSION_SECRET` or demo `ADMIN_PASSWORD` from `.env.example`, a missing or shorter than
    32-character secret, or an admin password shorter than 12 characters.
-4. Optional: `npm run model:download` once during the build so the first upload does not wait for
-   the model download.
+4. Without Docker, run `npm run model:download` during the build so the first start does not wait
+   for the model.
 5. Add `ANTHROPIC_API_KEY` to switch from demo mode to Claude. Add Slack / Telegram / email keys
    for live handoff notifications.
 
