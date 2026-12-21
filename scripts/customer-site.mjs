@@ -18,14 +18,14 @@ const types = {
 };
 
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url ?? "/", `http://localhost:${port}`);
-  const relative = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
-  const file = path.resolve(root, `.${relative}`);
-  if (!file.startsWith(root + path.sep)) {
-    res.writeHead(403).end("Forbidden");
-    return;
-  }
   try {
+    // Both of these throw on a malformed address ("/%", "//"), which is a 404, not a crash.
+    const { pathname } = new URL(req.url ?? "/", `http://localhost:${port}`);
+    const file = path.resolve(root, `.${decodeURIComponent(pathname === "/" ? "/index.html" : pathname)}`);
+    if (!file.startsWith(root + path.sep)) {
+      res.writeHead(403).end("Forbidden");
+      return;
+    }
     let body = await readFile(file);
     const ext = path.extname(file);
     if (ext === ".html") body = Buffer.from(body.toString("utf8").replaceAll("{{APP_URL}}", appUrl));
