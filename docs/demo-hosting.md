@@ -48,7 +48,10 @@ Put a reverse proxy or a tunnel with HTTPS in front of both ports.
 No secret is needed: the session key is generated at start. No volume is needed either: the data
 starts fresh every time.
 
-**Memory:** MEMORY_PLACEHOLDER
+**Memory:** the assistant used about 225 MB when idle, 236 MB after 32 questions and 272 MB at its
+peak, which includes indexing the documents at start. The store used about 15 MB. Measured with
+`docker stats` and the container's own peak counter on a GitHub Actions runner, with the commands
+above. Smaller limits than the ones above were not tested. The image is 532 MB.
 
 **Health check:** `GET /api/health` answers 200 with the number of indexed documents. The image
 already has a Docker health check on it; the store has no such page, so the check is off there.

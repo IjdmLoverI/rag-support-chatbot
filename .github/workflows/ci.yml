@@ -67,38 +67,5 @@ jobs:
         run: |
           docker build --quiet --target build -t rag-build .
           docker run --rm -e MODEL_CACHE_DIR=/app/models -e ALLOW_MODEL_DOWNLOAD=false rag-build npm run eval -- --embedder local
-      - name: Temporary memory measurement
-        run: |
-          stats() { echo "MEM $1"; docker stats --no-stream --format 'MEM {{.Name}} {{.MemUsage}}'; }
-          peak() { echo "MEM peak $1 $(docker exec $1 cat /sys/fs/cgroup/memory.peak)"; }
-          docker version --format 'MEM docker {{.Server.Version}}'
-          docker images --format 'MEM image {{.Repository}} {{.Size}}'
-          stats "compose, after the smoke test"
-          docker compose down -v
-          # The exact commands of docs/demo-hosting.md
-          docker tag rag-support-chatbot-app rag-support-chatbot
-          sed -n '/^docker run -d/,/^$/p;/^```$/q' docs/demo-hosting.md | sed '/^```/d' > run.sh
-          cat run.sh
-          bash -e run.sh
-          for i in $(seq 90); do [ "$(docker inspect -f '{{.State.Health.Status}}' assistant)" = healthy ] && break; sleep 1; done
-          docker ps --format 'MEM {{.Names}} {{.Status}}'
-          sleep 20
-          stats idle; peak assistant
-          curl -sf http://127.0.0.1:3201/api/health; echo
-          curl -s http://127.0.0.1:3211/ | grep -o 'src="[^"]*widget.js"'
-          node -e '
-            const g = require("./eval/golden.json").slice(0, 32);
-            (async () => { let a = 0, h = 0, wrong = [];
-              for (const [i, q] of g.entries()) {
-                if (i && i % 18 === 0) await new Promise((r) => setTimeout(r, 61000));
-                const r = await fetch("http://127.0.0.1:3201/api/chat", { method: "POST", headers: { "content-type": "application/json", origin: "https://store.example.com" }, body: JSON.stringify({ botId: "kitebird", message: q.question }) });
-                const t = await r.text(); if (!r.ok) { console.log("MEM chat", r.status, t); process.exitCode = 1; continue; }
-                const d = JSON.parse(t.trim().split("\n\n").at(-1).split("\ndata: ")[1]);
-                const ok = d.answered === true && d.citations.length > 0; if (ok) a++; else h++;
-                console.log("ANS", q.id, "answered", d.answered, "cited", d.citations.length, "has-expected", q.expectedAnswer ? d.text.includes(q.expectedAnswer) : "-");
-              }
-              console.log("MEM asked", g.length, "answered with a source", a, "handed off", h); })();'
-          stats "after 32 questions"; peak assistant
-          docker logs store | tail -3
       - if: failure()
         run: docker compose logs
