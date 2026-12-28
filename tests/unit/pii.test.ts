@@ -18,7 +18,7 @@ describe("redactPii", () => {
   });
 
   it("keeps ids in the log readable", () => {
-    for (const id of ["550e8400-e29b-41d4-a716-446655440000", "FD26A00123"]) expect(redactPii(id)).toBe(id);
+    for (const id of ["550e8400-e29b-41d4-a716-446655440000", "65596d10-1234-4567-8901-8f7d67b674d0", "FD26A00123"]) expect(redactPii(id)).toBe(id);
   });
 
   it("masks card numbers only when they pass the Luhn check", () => {

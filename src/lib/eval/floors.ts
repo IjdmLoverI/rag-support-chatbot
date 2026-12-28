@@ -21,7 +21,7 @@ interface Floor {
 }
 
 export const FLOORS: Record<"local" | "hash", Floor> = {
-  local: { hybridHitAt1: 22, hybridHitAt3: 26, hybridHitAt5: 26, hybridMrr: 0.92, answerability: 29, gateKept: 26, gateHandedOff: 2, factRetrieved: 0, factInAnswer: 0, sourceCited: 0, declined: 0 },
+  local: { hybridHitAt1: 22, hybridHitAt3: 26, hybridHitAt5: 26, hybridMrr: 0.92, answerability: 29, gateKept: 26, gateHandedOff: 2, factRetrieved: 26, factInAnswer: 18, sourceCited: 22, declined: 6 },
   hash: { hybridHitAt1: 21, hybridHitAt3: 25, hybridHitAt5: 26, hybridMrr: 0.89, answerability: 28, gateKept: 26, gateHandedOff: 1, factRetrieved: 23, factInAnswer: 10, sourceCited: 20, declined: 5 },
 };
 

@@ -90,11 +90,13 @@ the official Claude and OpenAI SDKs.
 
 ## Tested
 
-- 255 unit and API tests, and 17 browser tests that include accessibility checks and the phone
+- 317 unit and API tests, and 17 browser tests that include accessibility checks and the phone
   layout.
 - Search quality is measured on 32 fixed questions: the right document is in the top 3 for all 26
-  questions the documents cover, and first for 85% of them. The other six are not covered, and
-  demo mode hands all of them to a person. [Full table](docs/retrieval-quality.md).
+  questions the documents cover, and first for 22 of them. Demo mode hands the other six to a person.
+- Answers are measured on the same questions: in demo mode 18 of 26 contain the expected fact,
+  because it quotes sentences instead of writing. No paid model has been measured yet.
+  [All numbers and their limits](docs/evaluation.md).
 - CI runs all of it on every pull request, then builds the Docker image, starts it and asks it
   questions.
 

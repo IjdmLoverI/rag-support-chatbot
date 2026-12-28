@@ -8,10 +8,12 @@ const IBAN = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b/gi
 const CARD_CANDIDATE = /\b(?:\d[ -]?){12,18}\d\b/g;
 const SSN = /\b\d{3}-\d{2}-\d{4}\b/g;
 const PHONE = /(?<![\w])(?:\+?\d{1,3}[ .-]?)?(?:\(\d{2,4}\)[ .-]?)?\d{2,4}[ .-]\d{2,7}(?:[ .-]\d{2,7}){0,2}(?![\w])/g;
-// Without separators inside the number: +380671234567, 0671234567, (067)1234567. The last group of
-// a UUID can be all digits too, and conversation ids must stay readable in the log.
-const COMPACT_PHONE = /(?<!\w|[0-9a-f]{4}-)(?:\+\d{1,3} ?(?:\(\d{2,4}\) ?)?\d{6,14}|\(\d{2,4}\) ?\d{5,10}|\d{9,15})(?!\w)/g;
+// Without separators inside the number: +380671234567, 0671234567, (067)1234567.
+const COMPACT_PHONE = /(?<!\w)(?:\+\d{1,3} ?(?:\(\d{2,4}\) ?)?\d{6,14}|\(\d{2,4}\) ?\d{5,10}|\d{9,15})(?!\w)/g;
 const IPV4 = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
+
+// Groups of a UUID can look like a phone number, and conversation ids must stay readable in the log.
+const UUID = /(\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b)/i;
 
 export function luhnValid(digits: string): boolean {
   let sum = 0;
@@ -30,6 +32,14 @@ export function luhnValid(digits: string): boolean {
 }
 
 export function redactPii(text: string): string {
+  // Splitting on a group keeps the ids themselves, at the odd places.
+  return text
+    .split(UUID)
+    .map((part, i) => (i % 2 ? part : redactPart(part)))
+    .join("");
+}
+
+function redactPart(text: string): string {
   return text
     .replace(EMAIL, "[email]")
     // Most words in lower case would fit the pattern; an IBAN has at least ten digits.
