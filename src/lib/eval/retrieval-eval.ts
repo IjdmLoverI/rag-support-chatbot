@@ -8,7 +8,11 @@ export interface GoldenItem {
   expectedSource: string | null;
   /** Other documents that answer the question just as well. */
   acceptableSources?: string[];
-  expectedAnswer: string | null;
+  /**
+   * What a right answer has to say. Every group must be there; inside a group any wording counts,
+   * and the first one is the documents' own. Empty when the docs do not cover the question.
+   */
+  facts: string[][];
 }
 
 export interface ModeScores {
