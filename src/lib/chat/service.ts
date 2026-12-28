@@ -5,9 +5,10 @@ import { sourceHref } from "@/lib/format";
 import { errorMessage, type Logger } from "@/lib/guard/logger";
 import { parseCitations } from "@/lib/llm/citations";
 import { notFoundAnswer } from "@/lib/llm/extractive";
-import { NO_ANSWER_PREFIX, type ChatTurn } from "@/lib/llm/prompt";
-import { ProviderRefusalError, type AnswerProvider } from "@/lib/llm/types";
-import type { HybridRetriever } from "@/lib/search/retriever";
+import { readReply, readReplyStart } from "@/lib/llm/no-answer";
+import type { ChatTurn } from "@/lib/llm/prompt";
+import { ProviderRefusalError, type AnswerProvider, type AnswerUsage } from "@/lib/llm/types";
+import type { HybridRetriever, RetrievalConfidence, RetrievedPassage } from "@/lib/search/retriever";
 import { tokenize } from "@/lib/search/tokenize";
 
 export interface SourceRef {
@@ -29,7 +30,8 @@ export type ChatEvent =
       sources: SourceRef[];
     }
   | { type: "delta"; text: string }
-  | { type: "done"; answered: boolean; text: string; citations: Citation[]; handoffSuggested: boolean }
+  /** `answered` is null for small talk: neither answered from the docs nor missing from them. */
+  | { type: "done"; answered: boolean | null; text: string; citations: Citation[]; handoffSuggested: boolean }
   | { type: "error"; message: string; handoffSuggested: boolean };
 
 export interface ChatInput {
@@ -65,6 +67,16 @@ const REFUSAL_TEXT =
 const FAILURE_TEXT =
   "Sorry, I'm having trouble answering right now. Leave your email and a person from our support team will follow up.";
 
+const GREETING = /^\W*(hi|hello|hey|good (morning|afternoon|evening))( there| again)?\W*$/i;
+const THANKS = /^\W*(ok(ay)?|great|perfect)?\W*(thanks|thank you|thx|cheers)( a lot| very much| so much)?\W*$/i;
+
+/** A reply to a bare greeting or thank-you, which is not a question the docs could cover. */
+export function smallTalk(message: string, companyName: string): string | null {
+  if (GREETING.test(message)) return `Hi! Ask me anything about ${companyName}. I answer from the help centre and show you where each answer comes from.`;
+  if (THANKS.test(message)) return "You're welcome! Is there anything else I can help with?";
+  return null;
+}
+
 const CONTINUATION = /^\s*(and|but|also|or|so|then|what about|how about|same (for|with))\b/i;
 // "there" and "that" are left out: "is there a warranty?" and "is it true that..." stand alone.
 const ANAPHOR = /\b(it|its|this|these|those|they|them|one|ones)\b/i;
@@ -86,6 +98,11 @@ export function retrievalQuery(message: string, history: ChatTurn[]): string {
   if (!isFollowUp(message)) return message;
   const previous = [...history].reverse().find((t) => t.role === "user");
   return previous ? `${previous.content} ${message}` : message;
+}
+
+/** The extractive demo needs a confident match; an LLM gets the looser gate and may still decline. */
+export function passesGate(provider: AnswerProvider, confidence: RetrievalConfidence): boolean {
+  return provider.id === "demo" ? confidence.answerable : confidence.relevant;
 }
 
 function citationFor(n: number, sources: SourceRef[]): Citation {
@@ -133,6 +150,7 @@ export class ChatService {
     const history: ChatTurn[] = (await repo.listMessages(conversation.id)).map((m) => ({
       role: m.role,
       content: m.content,
+      answered: m.answered,
     }));
 
     const userMessageId = randomUUID();
@@ -150,6 +168,16 @@ export class ChatService {
       latencyMs: null,
     });
 
+    const chat = smallTalk(input.message, bot.companyName);
+    if (chat) {
+      const messageId = randomUUID();
+      yield { type: "meta", conversationId: conversation.id, messageId, mode: "none", modeLabel: provider.label, sources: [] };
+      yield { type: "delta", text: chat };
+      await this.saveAssistant(messageId, conversation.id, userMessageId, chat, null, null, [], [], started);
+      yield { type: "done", answered: null, text: chat, citations: [], handoffSuggested: false };
+      return;
+    }
+
     const retrieval = await retriever.search(retrievalQuery(input.message, history), {
       limit: this.deps.passageCount ?? 5,
     });
@@ -163,8 +191,7 @@ export class ChatService {
     }));
 
     const assistantId = randomUUID();
-    // The extractive demo needs a confident match; an LLM gets the looser gate and may still decline.
-    const gate = provider.id === "demo" ? retrieval.confidence.answerable : retrieval.confidence.relevant;
+    const gate = passesGate(provider, retrieval.confidence);
     const mode: AnswerMode = gate ? provider.id : "none";
     yield {
       type: "meta",
@@ -180,6 +207,11 @@ export class ChatService {
     let pending = "";
     let decided = false;
     let failure: string | null = null;
+    let usage: AnswerUsage | null = null;
+    let firstTokenMs: number | null = null;
+    const asked = Date.now();
+    /** For the log: null in demo mode, without a model call, and when the visitor left before the end. */
+    const llm = () => (usage ? { ...usage, firstTokenMs, ms: Date.now() - asked } : null);
 
     if (answered) {
       try {
@@ -190,6 +222,11 @@ export class ChatService {
           context: { botName: bot.name, companyName: bot.companyName },
           signal: input.signal,
         })) {
+          if (event.type === "usage") {
+            usage = event.usage;
+            continue;
+          }
+          firstTokenMs ??= Date.now() - asked;
           if (decided) {
             text += event.text;
             yield { type: "delta", text: event.text };
@@ -197,28 +234,24 @@ export class ChatService {
           }
           // Hold back the first characters until we know whether the model said NO_ANSWER.
           pending += event.text;
-          const head = pending.trimStart();
-          if (head.length >= NO_ANSWER_PREFIX.length || !NO_ANSWER_PREFIX.startsWith(head)) {
+          const start = readReplyStart(pending, false);
+          if (start) {
             decided = true;
-            if (head.startsWith(NO_ANSWER_PREFIX)) {
-              answered = false;
-              text = head.slice(NO_ANSWER_PREFIX.length).trimStart();
-            } else {
-              text = pending;
-            }
-            if (text) yield { type: "delta", text };
+            answered = !start.declined;
+            text = start.text;
+            yield { type: "delta", text };
           }
         }
         if (!decided) {
-          const head = pending.trimStart();
-          if (head.startsWith(NO_ANSWER_PREFIX)) {
-            answered = false;
-            text = head.slice(NO_ANSWER_PREFIX.length).trim();
-          } else {
-            text = pending;
-          }
+          const start = readReplyStart(pending, true);
+          answered = !start?.declined;
+          text = start?.text ?? "";
           if (text) yield { type: "delta", text };
         }
+        const reply = readReply(text);
+        // An empty reply answers nothing either.
+        if (reply.declined || !reply.text.trim()) answered = false;
+        text = reply.text;
       } catch (error) {
         // A client that went away aborts the provider call; that is not a provider failure.
         if (!input.signal?.aborted) {
@@ -228,6 +261,7 @@ export class ChatService {
             conversationId: conversation.id,
             provider: provider.id,
             error: errorMessage(error),
+            llm: llm(),
           });
         }
       }
@@ -236,15 +270,15 @@ export class ChatService {
     if (input.signal?.aborted) {
       // Nobody is listening any more. Keep what was written, marked as neither answered nor
       // unanswered, so analytics count it in neither and the transcript shows it was cut off.
-      const partial = parseCitations((decided ? text : pending).trim(), sources.length);
+      const partial = parseCitations(text.trim(), sources.length);
       const citations = partial.used.map((n) => citationFor(n, sources));
-      await this.saveAssistant(assistantId, conversation.id, userMessageId, partial.text, null, mode, citations, retrieval, started);
+      await this.saveAssistant(assistantId, conversation.id, userMessageId, partial.text, null, mode, citations, retrieval.passages, started);
       logger.info("chat.abandoned", { conversationId: conversation.id, mode, chars: partial.text.length, ms: Date.now() - started });
       return;
     }
 
     if (failure) {
-      await this.saveAssistant(assistantId, conversation.id, userMessageId, failure, false, mode, [], retrieval, started);
+      await this.saveAssistant(assistantId, conversation.id, userMessageId, failure, false, mode, [], retrieval.passages, started);
       yield { type: "error", message: failure, handoffSuggested: true };
       return;
     }
@@ -258,7 +292,7 @@ export class ChatService {
     const citations: Citation[] = answered ? parsed.used.map((n) => citationFor(n, sources)) : [];
     const finalText = answered ? parsed.text : text.trim();
 
-    await this.saveAssistant(assistantId, conversation.id, userMessageId, finalText, answered, mode, citations, retrieval, started);
+    await this.saveAssistant(assistantId, conversation.id, userMessageId, finalText, answered, mode, citations, retrieval.passages, started);
     logger.info("chat.answer", {
       conversationId: conversation.id,
       question: input.message,
@@ -267,6 +301,9 @@ export class ChatService {
       coverage: Number(retrieval.confidence.coverage.toFixed(3)),
       topCosine: retrieval.confidence.topCosine === null ? null : Number(retrieval.confidence.topCosine.toFixed(3)),
       cited: citations.map((c) => c.n),
+      // An answer that names no passage cannot be checked by the visitor.
+      uncited: answered && !citations.length,
+      llm: llm(),
       ms: Date.now() - started,
     });
     yield { type: "done", answered, text: finalText, citations, handoffSuggested: !answered };
@@ -277,11 +314,12 @@ export class ChatService {
     conversationId: string,
     replyTo: string,
     content: string,
-    /** null: the visitor left before the answer finished. */
+    /** null: small talk, or the visitor left before the answer finished. */
     answered: boolean | null,
-    mode: AnswerMode,
+    /** null: small talk. */
+    mode: AnswerMode | null,
     citations: Citation[],
-    retrieval: Awaited<ReturnType<HybridRetriever["search"]>>,
+    passages: RetrievedPassage[],
     started: number,
   ): Promise<void> {
     const at = this.deps.now().toISOString();
@@ -295,7 +333,7 @@ export class ChatService {
       answered,
       mode,
       citations,
-      retrieved: retrieval.passages.map((p) => ({ chunkId: p.chunkId, score: Number(p.score.toFixed(5)) })),
+      retrieved: passages.map((p) => ({ chunkId: p.chunkId, score: Number(p.score.toFixed(5)) })),
       latencyMs: Date.now() - started,
     });
     await this.deps.repo.touchConversation(conversationId, at);

@@ -27,8 +27,10 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - name: Retrieval eval (hashing embedder)
-        run: npm run eval -- --embedder hash
+      - name: Search and answer eval (hashing embedder, demo mode)
+        run: |
+          npm run eval -- --embedder hash
+          npm run eval -- --embedder hash --answers
 
   e2e:
     name: Playwright end to end and accessibility
@@ -52,3 +54,21 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  docker:
+    name: Docker image, started and used
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: checks
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait
+      - run: docker compose exec -T app node --input-type=module - < scripts/smoke.mjs
+      # The build stage has the sources and the downloaded model; its layers are already cached.
+      - name: Search and answer eval (local embedding model, the default; demo mode)
+        run: |
+          docker build --quiet --target build -t rag-build .
+          docker run --rm -e MODEL_CACHE_DIR=/app/models -e ALLOW_MODEL_DOWNLOAD=false rag-build \
+            sh -c "npm run eval -- --embedder local && npm run eval -- --embedder local --answers"
+      - if: failure()
+        run: docker compose logs

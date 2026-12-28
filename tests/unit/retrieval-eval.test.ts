@@ -2,25 +2,12 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Container } from "@/lib/container";
+import { FLOORS, retrievalDrops } from "@/lib/eval/floors";
 import { evaluateRetrieval, type EvalReport, type GoldenItem } from "@/lib/eval/retrieval-eval";
 import { testContainer, withSamples } from "../support/container";
 
-/**
- * Quality floor for retrieval on the sample help centre, measured with the deterministic hashing
- * embedder so CI needs no model download. `npm run eval` prints the same numbers (and the local
- * model's) in full.
- */
-const FLOOR = {
-  hybridHitAt3: 0.92,
-  hybridHitAt5: 0.96,
-  hybridMrr: 0.85,
-  answerability: 0.84,
-  // The LLM gate is loose on purpose (the model can still decline), but it must keep every
-  // covered question and keep handing off at least the uncovered ones it does today.
-  llmGateRecall: 0.96,
-  llmGateRejection: 0.16,
-};
-
+// Measured with the deterministic hashing embedder, so these tests need no model download.
+// `npm run eval` checks the local model against a floor of its own.
 let container: Container;
 let golden: GoldenItem[];
 let report: EvalReport;
@@ -53,24 +40,19 @@ describe("golden set", () => {
 });
 
 describe("retrieval quality floor", () => {
-  it("hybrid retrieval finds the expected source", () => {
-    const hybrid = report.modes.find((m) => m.mode === "hybrid");
-    expect(hybrid?.hitAt3).toBeGreaterThanOrEqual(FLOOR.hybridHitAt3);
-    expect(hybrid?.hitAt5).toBeGreaterThanOrEqual(FLOOR.hybridHitAt5);
-    expect(hybrid?.mrr).toBeGreaterThanOrEqual(FLOOR.hybridMrr);
+  it("search and both gates score at least what they do today", () => {
+    expect(retrievalDrops(report, FLOORS.hash)).toEqual([]);
+  });
+
+  it("notices a drop", () => {
+    const worse = structuredClone(report);
+    for (const m of worse.modes) m.hitAt3 -= 1 / 26;
+    worse.answerability.correct--;
+    expect(retrievalDrops(worse, FLOORS.hash)).toHaveLength(2);
   });
 
   it("hybrid is at least as good as the better retriever alone on MRR", () => {
     const by = Object.fromEntries(report.modes.map((m) => [m.mode, m.mrr]));
     expect(by.hybrid).toBeGreaterThanOrEqual(Math.max(by.bm25 ?? 0, by.vector ?? 0));
-  });
-
-  it("tells answerable questions from ones the docs do not cover (demo gate)", () => {
-    expect(report.answerability.accuracy).toBeGreaterThanOrEqual(FLOOR.answerability);
-  });
-
-  it("sends covered questions to the model and hands off some uncovered ones without a call (LLM gate)", () => {
-    expect(report.relevance.recall).toBeGreaterThanOrEqual(FLOOR.llmGateRecall);
-    expect(report.relevance.rejection).toBeGreaterThanOrEqual(FLOOR.llmGateRejection);
   });
 });

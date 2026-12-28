@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const session = await requireAdminPage();
-  const { provider, repo } = await adminPageContainer();
+  const { config, provider, repo } = await adminPageContainer();
   const openTickets = (await repo.listTickets("open")).length;
 
   return (
@@ -35,7 +35,15 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         </div>
       </aside>
       <div className="min-w-0">
-        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:py-8">{children}</main>
+        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
+          {config.PUBLIC_DEMO && (
+            <p className="mb-5 rounded-lg bg-info-soft px-4 py-3 text-sm text-info">
+              Public demo: look around, but changes are switched off. Visitors&apos; contact details are masked before they are
+              saved, and everything resets every {config.DEMO_RESET_HOURS} hours.
+            </p>
+          )}
+          {children}
+        </main>
         <div className="px-4 pb-6 lg:hidden">
           <LogoutButton />
         </div>

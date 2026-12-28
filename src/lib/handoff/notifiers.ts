@@ -15,6 +15,11 @@ export interface Notifier {
 
 export class NotifyError extends Error {}
 
+/** The visitor waits for the notifications, and the ticket is already saved: a slow channel is marked as failed. */
+const TIMEOUT_MS = 10_000;
+/** Telegram refuses messages over 4,096 characters. */
+const TELEGRAM_MAX_CHARS = 4000;
+
 /** One transcript turn as plain text: Markdown removed, list items on their own indented lines. */
 function transcriptLine(role: "user" | "assistant", content: string): string {
   const lines = truncate(plainText(content), 600)
@@ -37,7 +42,7 @@ export function formatTicketMessage(ticket: TicketRecord, appUrl: string): Ticke
   ];
   if (recent) lines.push("", "Recent conversation:", recent);
   lines.push("", `Open in the inbox: ${appUrl}/admin/inbox?ticket=${ticket.id}`);
-  return { subject: `[${ticket.ref}] ${ticket.question.slice(0, 80)}`, text: lines.join("\n") };
+  return { subject: `[${ticket.ref}] ${ticket.question.replace(/\s+/g, " ").slice(0, 80)}`, text: lines.join("\n") };
 }
 
 async function expectOk(response: Response, channel: string): Promise<void> {
@@ -66,6 +71,7 @@ export class SlackNotifier implements Notifier {
   async send(_ticket: TicketRecord, message: TicketMessage): Promise<void> {
     const response = await this.fetchImpl(this.webhookUrl, {
       method: "POST",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         text: `*${escapeSlack(message.subject)}*\n${escapeSlack(message.text)}`,
@@ -75,6 +81,14 @@ export class SlackNotifier implements Notifier {
     });
     await expectOk(response, "Slack");
   }
+}
+
+/** Cuts a long message in the middle of the conversation and keeps its last line, the inbox link. */
+function fitTelegram(message: TicketMessage): string {
+  const text = `${message.subject}\n\n${message.text}`;
+  if (text.length <= TELEGRAM_MAX_CHARS) return text;
+  const link = text.slice(text.lastIndexOf("\n") + 1);
+  return `${truncate(text, TELEGRAM_MAX_CHARS - link.length - 2)}\n\n${link}`;
 }
 
 export class TelegramNotifier implements Notifier {
@@ -90,9 +104,10 @@ export class TelegramNotifier implements Notifier {
   async send(_ticket: TicketRecord, message: TicketMessage): Promise<void> {
     const response = await this.fetchImpl(`${this.apiBase}/bot${this.botToken}/sendMessage`, {
       method: "POST",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: { "content-type": "application/json" },
       // Plain text on purpose: customer text is never interpreted as Markdown or HTML.
-      body: JSON.stringify({ chat_id: this.chatId, text: `${message.subject}\n\n${message.text}`, disable_web_page_preview: true }),
+      body: JSON.stringify({ chat_id: this.chatId, text: fitTelegram(message), disable_web_page_preview: true }),
     });
     await expectOk(response, "Telegram");
   }
@@ -111,6 +126,7 @@ export class EmailNotifier implements Notifier {
   async send(ticket: TicketRecord, message: TicketMessage): Promise<void> {
     const response = await this.fetchImpl(this.endpoint, {
       method: "POST",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       headers: { "content-type": "application/json", authorization: `Bearer ${this.options.apiKey}` },
       body: JSON.stringify({
         from: this.options.from,

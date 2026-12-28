@@ -11,6 +11,8 @@ export interface PromptContext {
 export interface ChatTurn {
   role: "user" | "assistant";
   content: string;
+  /** For assistant turns: false when the reply was a decline. */
+  answered?: boolean | null;
 }
 
 /**
@@ -47,9 +49,10 @@ export function preparePassageText(passage: RetrievedPassage, filterInjection: b
 }
 
 export function buildPassagesBlock(passages: RetrievedPassage[], filterInjection = true): string {
+  const attribute = (text: string) => escapeForPrompt(filterInjection ? redactInjectedSentences(text) : text).replace(/"/g, "&quot;");
   const body = passages
     .map((p, i) => {
-      const attrs = `index="${i + 1}" title="${escapeForPrompt(p.documentTitle).replace(/"/g, "&quot;")}" section="${escapeForPrompt(p.section).replace(/"/g, "&quot;")}"`;
+      const attrs = `index="${i + 1}" title="${attribute(p.documentTitle)}" section="${attribute(p.section)}"`;
       return `<passage ${attrs}>\n${escapeForPrompt(preparePassageText(p, filterInjection))}\n</passage>`;
     })
     .join("\n");
@@ -61,14 +64,27 @@ export function buildUserTurn(question: string, passages: RetrievedPassage[], fi
   return `${buildPassagesBlock(passages, filterInjection)}\n\n<question>\n${escapeForPrompt(question)}\n</question>`;
 }
 
+/**
+ * An earlier reply as the model should see it. Its [n] markers point at passages of that turn,
+ * which are gone, and a decline gets back the marker that was cut off before it was shown.
+ */
+function pastReply(turn: ChatTurn): string {
+  const text = turn.content.replace(/\s*\[\d{1,2}\]/g, "").trim();
+  return text && turn.answered === false ? `${NO_ANSWER_PREFIX} ${text}` : text;
+}
+
 /** Earlier turns travel as plain text; only the newest turn carries passages. */
 export function buildMessages(
   history: ChatTurn[],
   question: string,
   passages: RetrievedPassage[],
   filterInjection = true,
-): ChatTurn[] {
-  const trimmed = history.slice(-8).map((t) => (t.role === "user" ? { ...t, content: escapeForPrompt(t.content) } : t));
+): { role: ChatTurn["role"]; content: string }[] {
+  const trimmed = history
+    .map((t) => ({ role: t.role, content: t.role === "user" ? escapeForPrompt(t.content) : pastReply(t) }))
+    // A visitor who left before the first word leaves an empty reply, and the API refuses empty messages.
+    .filter((t) => t.content.trim())
+    .slice(-8);
   while (trimmed.length && trimmed[0]?.role !== "user") trimmed.shift();
   return [...trimmed, { role: "user", content: buildUserTurn(question, passages, filterInjection) }];
 }

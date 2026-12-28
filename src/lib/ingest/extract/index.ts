@@ -2,9 +2,13 @@ import path from "node:path";
 import type { DocumentKind } from "@/lib/db/types";
 import { htmlToMarkdown } from "@/lib/ingest/extract/html";
 import { extractPdf } from "@/lib/ingest/extract/pdf";
+import { assertUnpackedSize, ZipTooLargeError } from "@/lib/ingest/extract/zip";
 import { decodeText, stripFrontMatter, textToMarkdown } from "@/lib/ingest/extract/text";
 
 export class UnsupportedDocumentError extends Error {}
+
+/** A 100 KB .docx can unpack to a gigabyte, and its XML takes far more memory once parsed. */
+const DOCX_LIMITS = { total: 50_000_000, xml: 10_000_000 };
 
 export interface Extraction {
   kind: DocumentKind;
@@ -61,6 +65,13 @@ function titleFromFilename(filename: string | null): string {
 }
 
 async function docxToHtml(bytes: Uint8Array): Promise<string> {
+  try {
+    assertUnpackedSize(bytes, DOCX_LIMITS);
+  } catch (error) {
+    throw new UnsupportedDocumentError(
+      error instanceof ZipTooLargeError ? "The document is too large when unpacked. Split it into smaller ones." : "The .docx file is damaged.",
+    );
+  }
   const mammoth = await import("mammoth");
   const result = await mammoth.convertToHtml({ buffer: Buffer.from(bytes) });
   return result.value;

@@ -43,7 +43,7 @@ describe("chunkMarkdown", () => {
   it("splits long sections into windows under the limit with overlap", () => {
     const paragraphs = Array.from({ length: 12 }, (_, i) => `Paragraph ${i} ${words(25, `p${i}w`)}.`);
     const md = `# Long\n\n${paragraphs.join("\n\n")}`;
-    const chunks = chunkMarkdown(md, { maxTokens: 100, overlapTokens: 30, minTokens: 5 });
+    const chunks = chunkMarkdown(md, { maxWords: 100, overlapWords: 30, minWords: 5 });
     expect(chunks.length).toBeGreaterThan(3);
     for (const c of chunks) expect(c.tokenCount).toBeLessThanOrEqual(100);
     // Each window starts with the paragraph the previous one ended with.
@@ -57,7 +57,7 @@ describe("chunkMarkdown", () => {
 
   it("splits an oversized paragraph on sentence boundaries", () => {
     const sentences = Array.from({ length: 20 }, (_, i) => `Sentence number ${i} has exactly eight words.`);
-    const chunks = chunkMarkdown(`# S\n\n${sentences.join(" ")}`, { maxTokens: 50, overlapTokens: 10, minTokens: 5 });
+    const chunks = chunkMarkdown(`# S\n\n${sentences.join(" ")}`, { maxWords: 50, overlapWords: 10, minWords: 5 });
     expect(chunks.length).toBeGreaterThan(2);
     for (const c of chunks) {
       expect(c.tokenCount).toBeLessThanOrEqual(50);
@@ -68,7 +68,7 @@ describe("chunkMarkdown", () => {
   it("repeats the header row when a table is split", () => {
     const rows = Array.from({ length: 30 }, (_, i) => `| E${i} | meaning number ${i} | fix it now |`);
     const md = ["# Codes", "| Code | Meaning | Fix |", "| --- | --- | --- |", ...rows].join("\n");
-    const chunks = chunkMarkdown(md, { maxTokens: 80, overlapTokens: 0, minTokens: 5 });
+    const chunks = chunkMarkdown(md, { maxWords: 80, overlapWords: 0, minWords: 5 });
     expect(chunks.length).toBeGreaterThan(1);
     for (const c of chunks) expect(c.text.startsWith("| Code | Meaning | Fix |")).toBe(true);
   });

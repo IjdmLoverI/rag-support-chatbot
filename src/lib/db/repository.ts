@@ -83,6 +83,9 @@ export interface Repository {
   addOutbox(o: NewOutbox): Promise<OutboxRecord>;
   listOutbox(limit: number): Promise<OutboxRecord[]>;
 
+  /** Deletes every conversation, ticket and notification; documents and settings stay. */
+  clearVisitorData(): Promise<void>;
+
   // Analytics
   getAnalytics(sinceIso: string, days: number): Promise<AnalyticsSnapshot>;
 

@@ -17,7 +17,8 @@ export function AdminNav({ openTickets }: { openTickets: number }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Admin">
-      <ul className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:overflow-visible lg:pb-0">
+      {/* "relative" keeps the badge's screen-reader text inside the scroll area; without it the page grows sideways. */}
+      <ul className="relative flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:overflow-visible lg:pb-0">
         {items.map(({ href, label, icon: Icon, exact, badge }) => {
           const active = exact ? pathname === href : pathname.startsWith(href);
           return (

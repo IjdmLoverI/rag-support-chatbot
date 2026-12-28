@@ -1,4 +1,4 @@
-import { REDACTED_INSTRUCTION, scanForInjection } from "@/lib/guard/injection";
+import { REDACTED_INSTRUCTION, redactInjectedSentences, scanForInjection } from "@/lib/guard/injection";
 import { splitSentences } from "@/lib/ingest/chunker";
 import { NO_ANSWER_PREFIX } from "@/lib/llm/prompt";
 import type { AnswerEvent, AnswerProvider, AnswerRequest } from "@/lib/llm/types";
@@ -10,6 +10,8 @@ export interface ExtractiveOptions {
   maxSentences?: number;
   maxPerPassage?: number;
   passages?: number;
+  /** Every document names the company, so its name says nothing about a question's topic. */
+  companyName?: string;
 }
 
 export interface Candidate {
@@ -66,17 +68,20 @@ export function notFoundAnswer(companyName: string): string {
 }
 
 // Words that shape a question but say nothing about its topic.
-const QUESTION_WORDS = new Set(["many", "much", "long", "way", "need", "want", "know", "tell", "kitebird"].map((w) => tokenize(w)[0] ?? w));
+const QUESTION_WORDS = new Set(["many", "much", "long", "way", "need", "want", "know", "tell"].map((w) => tokenize(w)[0] ?? w));
+/** "e04" and "e09" have the same shape: they name two things of one kind. */
+const shape = (term: string) => term.replace(/[0-9]/g, "0");
 const QUANTITY = /\b(how (many|much|long|far|fast|heavy)|cost|price|fee|charge for|percent|discount|minutes?|hours?|days?|years?)\b/i;
 
 /** Quotable units from the top passages, minus anything that addresses the AI. */
 export function extractCandidates(passages: RetrievedPassage[], maxPassages = 4): Candidate[] {
   const candidates: Candidate[] = [];
   passages.slice(0, maxPassages).forEach((p, pi) => {
-    passageUnits(p.text).forEach((unit, order) => {
-      if (unit.includes(REDACTED_INSTRUCTION) || scanForInjection(unit).flagged) return;
-      // Lead-ins ("Before you start:") and cross-references ("See Returns.") are not answers.
-      if (/:$/.test(unit) || (/^see\b/i.test(unit) && countWords(unit) < 8) || countWords(unit) < 5) return;
+    const safe = redactInjectedSentences(p.text).split(REDACTED_INSTRUCTION).join("\n");
+    passageUnits(safe).forEach((unit, order) => {
+      if (scanForInjection(unit).flagged) return;
+      // Lead-ins ("Before you start:"), questions and cross-references ("See Returns.") are not answers.
+      if (/[:?]$/.test(unit) || (/^see\b/i.test(unit) && countWords(unit) < 8) || countWords(unit) < 5) return;
       candidates.push({ passage: pi, order, text: unit, terms: new Set(tokenize(unit)), score: 0 });
     });
   });
@@ -103,7 +108,8 @@ export function buildExtractiveAnswer(
 
   const df = new Map<string, number>();
   for (const c of candidates) for (const t of c.terms) df.set(t, (df.get(t) ?? 0) + 1);
-  const weight = (t: string) => Math.log(1 + candidates.length / (df.get(t) ?? 1)) * (QUESTION_WORDS.has(t) ? 0.3 : 1);
+  const company = new Set(tokenize(options.companyName ?? ""));
+  const weight = (t: string) => Math.log(1 + candidates.length / (df.get(t) ?? 1)) * (QUESTION_WORDS.has(t) || company.has(t) ? 0.3 : 1);
   const maxQueryWeight = [...queryTerms].reduce((s, t) => s + weight(t), 0) || 1;
   const wantsNumber = QUANTITY.test(question);
   // Identifiers such as error codes or serial prefixes are the strongest signal a question can carry.
@@ -117,7 +123,10 @@ export function buildExtractiveAnswer(
     if (lexical === 0 && semantic < 0.45) return;
     const rankBonus = 0.15 * (1 - c.passage / 4);
     const numberBonus = wantsNumber && /\d/.test(c.text) ? 0.12 : 0;
-    const codeBonus = codes.some((t) => c.terms.has(t)) ? 0.5 : 0;
+    const hasCode = codes.some((t) => c.terms.has(t));
+    // Asked about E04, a line about E09 is wrong however similar it looks.
+    if (!hasCode && codes.some((q) => [...c.terms].some((t) => shape(t) === shape(q)))) return;
+    const codeBonus = hasCode ? 0.5 : 0;
     c.score = lexical + semantic + rankBonus + numberBonus + codeBonus;
   });
 
@@ -167,7 +176,7 @@ export class ExtractiveProvider implements AnswerProvider {
   async *stream(request: AnswerRequest): AsyncIterable<AnswerEvent> {
     const sims = await this.similarities(request.question, request.passages);
     const answer =
-      buildExtractiveAnswer(request.question, request.passages, this.options, sims) ||
+      buildExtractiveAnswer(request.question, request.passages, { ...this.options, companyName: request.context.companyName }, sims) ||
       `${NO_ANSWER_PREFIX} ${notFoundAnswer(request.context.companyName)}`;
     const intro = answer.startsWith(NO_ANSWER_PREFIX) ? "" : "Here is what the help centre says:\n\n";
     for (const piece of `${intro}${answer}`.match(/\S+\s*/g) ?? []) {

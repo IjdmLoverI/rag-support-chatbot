@@ -36,6 +36,12 @@ const BLOCK = new Set([
   "html",
 ]);
 
+// Every row is padded to the width of the widest one, so a small page can describe a huge table.
+const MAX_TABLE_COLUMNS = 50;
+const MAX_TABLE_CELLS = 200_000;
+
+export class TableTooLargeError extends Error {}
+
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 
 function tag(node: Node): string {
@@ -61,7 +67,8 @@ function tableToMarkdown(table: HTMLElement): string {
   );
   const nonEmpty = rows.filter((r) => r.length);
   if (!nonEmpty.length) return "";
-  const width = Math.max(...nonEmpty.map((r) => r.length));
+  const width = Math.min(MAX_TABLE_COLUMNS, nonEmpty.reduce((max, r) => Math.max(max, r.length), 0));
+  if (width * nonEmpty.length > MAX_TABLE_CELLS) throw new TableTooLargeError("A table in this document is too large.");
   const line = (cells: string[]) =>
     `| ${Array.from({ length: width }, (_, i) => cells[i] ?? "").join(" | ")} |`;
   const [head, ...body] = nonEmpty as [string[], ...string[][]];

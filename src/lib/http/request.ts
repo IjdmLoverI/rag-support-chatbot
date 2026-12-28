@@ -1,5 +1,7 @@
+import net from "node:net";
 import type { Container } from "@/lib/container";
 import { decideCors, type CorsDecision } from "@/lib/http/cors";
+import { ipv6Groups, mappedIpv4 } from "@/lib/ingest/fetch-url";
 
 export interface ClientIpOptions {
   /** Reverse proxies in front of the app that each append the address they saw to X-Forwarded-For. */
@@ -10,6 +12,12 @@ export interface ClientIpOptions {
 
 /** Shared rate-limit key for requests whose sender cannot be told apart. */
 export const UNTRUSTED_CLIENT = "untrusted-client";
+
+/** One home connection owns a whole IPv6 /64, so its addresses count as one visitor. */
+function visitorAddress(address: string): string {
+  if (!net.isIPv6(address)) return address;
+  return mappedIpv4(address) ?? `${ipv6Groups(address).slice(0, 4).map((g) => g.toString(16)).join(":")}::/64`;
+}
 
 /**
  * The address rate limits are keyed on. Route handlers never see the socket, and `next start`
@@ -22,7 +30,7 @@ export const UNTRUSTED_CLIENT = "untrusted-client";
 export function clientIp(request: Request, options: ClientIpOptions): string {
   if (options.clientIpHeader) {
     const value = request.headers.get(options.clientIpHeader)?.split(",")[0]?.trim();
-    return value || UNTRUSTED_CLIENT;
+    return value ? visitorAddress(value) : UNTRUSTED_CLIENT;
   }
   if (options.trustProxyHops < 1) return UNTRUSTED_CLIENT;
   const hops = (request.headers.get("x-forwarded-for") ?? "")
@@ -30,7 +38,7 @@ export function clientIp(request: Request, options: ClientIpOptions): string {
     .map((h) => h.trim())
     .filter(Boolean);
   // Fewer entries than proxies means the request skipped one of them.
-  return hops[hops.length - options.trustProxyHops] ?? UNTRUSTED_CLIENT;
+  return visitorAddress(hops[hops.length - options.trustProxyHops] ?? UNTRUSTED_CLIENT);
 }
 
 export function json(body: unknown, init: ResponseInit & { headers?: Record<string, string> } = {}): Response {
@@ -45,6 +53,18 @@ export function errorJson(status: number, error: string, message: string, header
 }
 
 /**
+ * True when the browser says the request comes from this app itself: from APP_URL, or from the
+ * address the visitor opened (localhost and 127.0.0.1 reach the same server). Requests without an
+ * Origin header are not cross-site browser requests.
+ */
+export function isOwnOrigin(request: Request, appOrigin: string): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin || origin === appOrigin) return true;
+  const host = request.headers.get("host");
+  return host !== null && (origin === `http://${host}` || origin === `https://${host}`);
+}
+
+/**
  * CORS for widget endpoints: the global env allowlist plus the bot's own allowlist. Preflights
  * carry no body, so they check against every bot (`anyBot`); the real request then checks its bot.
  */
@@ -54,6 +74,9 @@ export async function widgetCors(
   botId: string | null,
   anyBot = false,
 ): Promise<CorsDecision> {
+  if (isOwnOrigin(request, container.config.appOrigin)) {
+    return { allowed: true, headers: { Vary: "Origin" }, origin: request.headers.get("origin") };
+  }
   const bots = anyBot
     ? await container.repo.listBots()
     : botId

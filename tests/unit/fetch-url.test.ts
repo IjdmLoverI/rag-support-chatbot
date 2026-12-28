@@ -17,6 +17,20 @@ function htmlResponse(body: string, init: ResponseInit = {}) {
   return new Response(body, { status: 200, headers: { "content-type": "text/html; charset=utf-8" }, ...init });
 }
 
+describe("a page that answers 205", () => {
+  it("does not leave the import waiting", async () => {
+    const server = createServer((_req, res) => res.writeHead(205).end());
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const url = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+      const response = await pinnedTransport(url, { headers: {}, signal: AbortSignal.timeout(2000), addresses: null });
+      expect(response.status).toBe(205);
+    } finally {
+      server.close();
+    }
+  }, 5000);
+});
+
 describe("isPrivateAddress", () => {
   it.each(["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.10", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "::", "fd00::1", "fe80::1", "fe80::1%eth0", "::ffff:10.0.0.1"])(
     "blocks %s",

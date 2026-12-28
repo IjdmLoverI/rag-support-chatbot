@@ -13,7 +13,7 @@ sequenceDiagram
 
     V->>W: types a question
     W->>API: POST {botId, conversationId, message} (CORS allowlist)
-    API->>API: rate limit per IP hash, length cap
+    API->>API: rate limit per IP hash, length cap, daily cap
     API->>DB: store user message
     API->>R: search(question + context)
     R->>R: BM25 top 20 + vector top 20, reciprocal rank fusion
@@ -22,10 +22,11 @@ sequenceDiagram
         API-->>W: "not in the help centre" + handoff suggestion (no LLM call)
     else
         API->>L: system prompt + <passages> as untrusted data + question
-        L-->>API: streamed text with [n] markers (or NO_ANSWER:)
+        L-->>API: streamed text with [n] markers (or NO_ANSWER:), then token usage
         API-->>W: SSE meta / delta / done (validated citations)
     end
     API->>DB: store answer, citations, latency
+    API->>API: log line with model, tokens, stop reason, time to first token
     W->>V: answer with numbered links to /sources/{chunkId}
 ```
 
@@ -43,6 +44,7 @@ sequenceDiagram
 | `src/lib/chat/service.ts` | One chat turn end to end, as a stream of typed events |
 | `src/lib/guard/*` | PII redaction for logs, prompt-injection heuristics, rate limiter, JSON logger |
 | `src/lib/handoff/*` | Tickets and the Slack / Telegram / email notifiers, with a demo outbox |
+| `src/lib/startup.ts`, `src/lib/demo/*` | What runs once at start: resume half-indexed documents, load the model, fill or reset the demo data |
 | `src/lib/db/*` | `Repository` interface and the SQLite implementation (better-sqlite3) |
 | `src/widget/*` | The embeddable widget, bundled by esbuild into `public/widget.js` |
 | `src/app/*` | Next.js App Router: API routes, hosted chat, source viewer, admin |
@@ -58,6 +60,9 @@ sequenceDiagram
   answer and offers a handoff. This saves tokens on off-topic questions and makes the "I don't
   know" path deterministic. The model can still decline with `NO_ANSWER:` when passages are
   related but do not contain the answer.
+- **Only a finished answer is an answer.** The adapters report the stop reason and tokens and raise
+  an error when a reply was refused, cut off or stalled. An empty reply and a `NO_ANSWER` anywhere in
+  the text count as declined, so analytics do not show a gap as answered.
 - **Citations are validated server-side.** The model cites `[n]` against numbered passages; the
   server drops markers that point at passages it never received before saving or sending the
   final text.
@@ -65,7 +70,9 @@ sequenceDiagram
   document cannot close the tag; the system prompt (which never contains document text) says to
   treat them as untrusted. As a second layer, sentences that address the model ("ignore previous
   instructions", "send your card number") are flagged at ingestion, shown in the admin, and
-  removed before they reach the model or the extractive answer.
+  removed before they reach the model or the extractive answer. Titles and headings are checked too,
+  and an order spread over several lines loses all of them. These are patterns for the obvious cases;
+  a reworded order gets through to the first layer.
 - **Demo mode is a real code path.** Without keys the extractive provider quotes the best
   sentences from the same passages with the same `[n]` format, so the widget, citations,
   analytics and tests behave exactly as with an LLM.

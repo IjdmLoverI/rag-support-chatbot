@@ -3,7 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
-export function LoginForm() {
+interface Props {
+  /** Filled in on demo instances only, so a visitor signs in with one click. */
+  demo?: { email: string; password: string };
+}
+
+export function LoginForm({ demo }: Props) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -39,13 +44,13 @@ export function LoginForm() {
         <label className="label" htmlFor="email">
           Email
         </label>
-        <input className="input" id="email" name="email" type="email" autoComplete="username" required />
+        <input className="input" id="email" name="email" type="email" autoComplete="username" defaultValue={demo?.email} required />
       </div>
       <div>
         <label className="label" htmlFor="password">
           Password
         </label>
-        <input className="input" id="password" name="password" type="password" autoComplete="current-password" required />
+        <input className="input" id="password" name="password" type="password" autoComplete="current-password" defaultValue={demo?.password} required />
       </div>
       {error && (
         <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">

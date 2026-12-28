@@ -4,11 +4,16 @@
  */
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-const IBAN = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b/g;
+const IBAN = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b/gi;
 const CARD_CANDIDATE = /\b(?:\d[ -]?){12,18}\d\b/g;
 const SSN = /\b\d{3}-\d{2}-\d{4}\b/g;
-const PHONE = /(?<![\w])(?:\+?\d{1,3}[ .-]?)?(?:\(\d{2,4}\)[ .-]?)?\d{2,4}[ .-]\d{2,4}(?:[ .-]\d{2,4}){0,2}(?![\w])/g;
+const PHONE = /(?<![\w])(?:\+?\d{1,3}[ .-]?)?(?:\(\d{2,4}\)[ .-]?)?\d{2,4}[ .-]\d{2,7}(?:[ .-]\d{2,7}){0,2}(?![\w])/g;
+// Without separators inside the number: +380671234567, 0671234567, (067)1234567.
+const COMPACT_PHONE = /(?<!\w)(?:\+\d{1,3} ?(?:\(\d{2,4}\) ?)?\d{6,14}|\(\d{2,4}\) ?\d{5,10}|\d{9,15})(?!\w)/g;
 const IPV4 = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
+
+// Groups of a UUID can look like a phone number, and conversation ids must stay readable in the log.
+const UUID = /(\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b)/i;
 
 export function luhnValid(digits: string): boolean {
   let sum = 0;
@@ -27,15 +32,31 @@ export function luhnValid(digits: string): boolean {
 }
 
 export function redactPii(text: string): string {
+  // Splitting on a group keeps the ids themselves, at the odd places.
+  return text
+    .split(UUID)
+    .map((part, i) => (i % 2 ? part : redactPart(part)))
+    .join("");
+}
+
+function redactPart(text: string): string {
   return text
     .replace(EMAIL, "[email]")
-    .replace(IBAN, "[iban]")
+    // Most words in lower case would fit the pattern; an IBAN has at least ten digits.
+    .replace(IBAN, (match) => (match.replace(/\D/g, "").length >= 10 ? "[iban]" : match))
     .replace(CARD_CANDIDATE, (match) => (luhnValid(match.replace(/[ -]/g, "")) ? "[card]" : match))
     .replace(SSN, "[ssn]")
     .replace(IPV4, "[ip]")
     .replace(PHONE, (match) =>
       match.replace(/\D/g, "").length >= 7 && !/^\d{4}-\d{2}-\d{2}$/.test(match) ? "[phone]" : match,
-    );
+    )
+    .replace(COMPACT_PHONE, "[phone]");
+}
+
+/** Keeps enough of an address to recognise your own ("a***@example.com"). */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  return `${email.slice(0, 1)}***${email.slice(at)}`;
 }
 
 /** Deep-redacts every string inside a log context object. */
@@ -45,7 +66,8 @@ export function redactValue(value: unknown, depth = 0): unknown {
   if (Array.isArray(value)) return value.map((v) => redactValue(v, depth + 1));
   const out: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(value)) {
-    out[key] = /password|secret|token|apikey|api_key|authorization|cookie/i.test(key)
+    // Numbers are counts ("inputTokens"), not secrets.
+    out[key] = typeof v !== "number" && /password|secret|token|apikey|api_key|authorization|cookie/i.test(key)
       ? "[redacted]"
       : redactValue(v, depth + 1);
   }

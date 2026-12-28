@@ -9,6 +9,8 @@ export interface WidgetConfig {
   mode: string;
   modeLabel: string;
   demo: boolean;
+  /** A demo open to strangers: contact details are masked and nobody writes back. */
+  publicDemo: boolean;
   maxMessageChars: number;
 }
 
@@ -31,7 +33,7 @@ export interface Citation {
 export type StreamEvent =
   | { type: "meta"; conversationId: string; messageId: string; mode: string; modeLabel: string; sources: Source[] }
   | { type: "delta"; text: string }
-  | { type: "done"; answered: boolean; text: string; citations: Citation[]; handoffSuggested: boolean }
+  | { type: "done"; answered: boolean | null; text: string; citations: Citation[]; handoffSuggested: boolean }
   | { type: "error"; message: string; handoffSuggested: boolean };
 
 export class ApiError extends Error {

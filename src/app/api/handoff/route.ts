@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getContainer } from "@/lib/container";
+import { maskEmail, redactPii } from "@/lib/guard/pii";
 import { badBody, errorJson, json, preflight, readJson, widgetCors } from "@/lib/http/request";
 
 export const runtime = "nodejs";
@@ -51,12 +52,14 @@ export async function POST(request: Request) {
     });
   }
 
+  // A public demo keeps no contact details: strangers can sign in and read the inbox.
+  const demo = container.config.PUBLIC_DEMO;
   const ticket = await container.handoff.createTicket({
     botId: body.botId,
     conversationId: body.conversationId ?? null,
-    email: body.email,
-    name: body.name || null,
-    question: body.question,
+    email: demo ? maskEmail(body.email) : body.email,
+    name: body.name ? (demo ? `${body.name.slice(0, 1)}***` : body.name) : null,
+    question: demo ? redactPii(body.question) : body.question,
   });
   return json({ ok: true, ticket: { id: ticket.id, ref: ticket.ref } }, { status: 201, headers: cors.headers });
 }

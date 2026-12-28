@@ -38,8 +38,11 @@ async function boot(script: HTMLScriptElement): Promise<void> {
     window.SupportAssistant = { open: () => widget.open(), close: () => widget.close() };
     document.dispatchEvent(new CustomEvent("kb-assistant:ready", { detail: { botId: options.botId } }));
   } catch (error) {
-    // Most often: this origin is not on the bot's allowlist.
-    console.warn("[support-assistant] not loaded:", error instanceof Error ? error.message : error);
+    // The browser hides the reason of a refused cross-origin request, so say what to check.
+    console.warn(
+      `[support-assistant] not loaded (${error instanceof Error ? error.message : String(error)}). ` +
+        `Check that ${options.apiBase} is running and that ${window.location.origin} is in its allowed origins (Admin > Widget and settings).`,
+    );
   }
 }
 

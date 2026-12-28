@@ -26,7 +26,7 @@ export default async function ConversationsPage({ searchParams }: { searchParams
       {rows.length === 0 ? (
         <EmptyState title="No conversations yet">Ask the widget a question and it shows up here.</EmptyState>
       ) : (
-        <div className="card overflow-x-auto">
+        <div className="card relative overflow-x-auto">
           <table className="w-full min-w-[680px] text-left text-sm">
             <caption className="sr-only">Conversations</caption>
             <thead className="border-b border-line text-xs tracking-wide text-muted uppercase">

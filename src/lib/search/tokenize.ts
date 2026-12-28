@@ -48,10 +48,6 @@ export function tokenize(text: string): string[] {
   return out;
 }
 
-export function uniqueTerms(text: string): string[] {
-  return [...new Set(tokenize(text))];
-}
-
 /** Rough token count used for chunk sizing (whitespace words, not model tokens). */
 export function countWords(text: string): number {
   const m = text.match(/\S+/g);

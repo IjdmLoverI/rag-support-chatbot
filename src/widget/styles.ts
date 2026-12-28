@@ -188,7 +188,8 @@ a { color: var(--kb-accent-text); }
     inset: 0; width: 100%; height: 100%; height: 100dvh; border-radius: 0; border: 0; bottom: 0; ${side}: 0;
   }
   .floating.open .launcher { display: none; }
-  .composer textarea { font-size: 16px; }
+  /* Below 16px, iPhones zoom the page when a field gets focus. */
+  .composer textarea, .field input, .field textarea { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

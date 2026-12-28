@@ -1,24 +1,25 @@
 import { countWords } from "@/lib/search/tokenize";
 
 export interface ChunkOptions {
-  /** Upper bound per chunk, in whitespace words (roughly 0.75 model tokens each). */
-  maxTokens: number;
+  /** Upper bound per chunk, in whitespace words (an English word is roughly 1.3 model tokens). */
+  maxWords: number;
   /** Words repeated from the end of one window at the start of the next. */
-  overlapTokens: number;
+  overlapWords: number;
   /** Sections shorter than this are folded into the subsection that follows them. */
-  minTokens: number;
+  minWords: number;
 }
 
 export const DEFAULT_CHUNK_OPTIONS: ChunkOptions = {
-  maxTokens: 180,
-  overlapTokens: 36,
-  minTokens: 24,
+  maxWords: 180,
+  overlapWords: 36,
+  minWords: 24,
 };
 
 export interface Chunk {
   ordinal: number;
   headingPath: string[];
   text: string;
+  /** Words, not model tokens; the name follows the database column. */
   tokenCount: number;
 }
 
@@ -27,7 +28,7 @@ type BlockKind = "para" | "item" | "table" | "code";
 interface Block {
   kind: BlockKind;
   text: string;
-  tokens: number;
+  words: number;
   overlap?: boolean;
 }
 
@@ -36,20 +37,27 @@ export interface Section {
   blocks: Block[];
 }
 
-const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
+const HEADING = /^(#{1,6})\s+(\S.*)$/;
 const FENCE = /^\s*(```|~~~)/;
 const TABLE_LINE = /^\s*\|/;
 const LIST_ITEM = /^\s*([-*+]|\d+[.)])\s+(.*)$/;
 
 function block(kind: BlockKind, text: string): Block {
-  return { kind, text, tokens: countWords(text) };
+  return { kind, text, words: countWords(text) };
+}
+
+/** "Title ##" -> "Title". By hand, because a pattern for this gets very slow on long lines. */
+function trimClosingHashes(title: string): string {
+  let end = title.trimEnd().length;
+  while (end > 0 && title[end - 1] === "#") end--;
+  return title.slice(0, end).trimEnd();
 }
 
 /** Removes inline Markdown that only adds noise to retrieval: links, images, code ticks. */
 export function cleanInline(text: string): string {
   return text
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/!\[[^\]]{0,500}\]\([^)]{0,2000}\)/g, "")
+    .replace(/\[([^\]]{1,500})\]\([^)]{0,2000}\)/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/[ \t]+/g, " ")
     .trim();
@@ -89,7 +97,7 @@ export function parseSections(markdown: string): Section[] {
       if (current.blocks.length) sections.push(current);
       const level = (heading[1] as string).length;
       while (stack.length && (stack[stack.length - 1] as { level: number }).level >= level) stack.pop();
-      stack.push({ level, title: cleanInline(heading[2] as string) });
+      stack.push({ level, title: cleanInline(trimClosingHashes(heading[2] as string)) });
       current = { path: stack.map((s) => s.title), blocks: [] };
       continue;
     }
@@ -146,7 +154,7 @@ export function splitSentences(text: string): string[] {
 }
 
 function splitOversized(b: Block, max: number): Block[] {
-  if (b.tokens <= max) return [b];
+  if (b.words <= max) return [b];
   if (b.kind === "table" || b.kind === "code") {
     const rows = b.text.split("\n");
     const header = b.kind === "table" ? rows.slice(0, 2) : [];
@@ -206,9 +214,9 @@ function overlapTail(blocks: Block[], overlap: number): Block[] {
   let size = 0;
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i] as Block;
-    if (size + b.tokens > overlap) break;
+    if (size + b.words > overlap) break;
     tail.unshift({ ...b, overlap: true });
-    size += b.tokens;
+    size += b.words;
   }
   if (tail.length) return tail;
 
@@ -226,17 +234,17 @@ function overlapTail(blocks: Block[], overlap: number): Block[] {
   return picked.length ? [{ ...block("para", picked.join(" ")), overlap: true }] : [];
 }
 
-function mergeShortSections(sections: Section[], minTokens: number): Section[] {
+function mergeShortSections(sections: Section[], minWords: number): Section[] {
   const out: Section[] = [];
   for (let i = 0; i < sections.length; i++) {
     const section = sections[i] as Section;
     const next = sections[i + 1];
-    const size = section.blocks.reduce((n, b) => n + b.tokens, 0);
+    const size = section.blocks.reduce((n, b) => n + b.words, 0);
     const nextIsChild =
       next !== undefined &&
       next.path.length > section.path.length &&
       section.path.every((title, idx) => next.path[idx] === title);
-    if (size < minTokens && nextIsChild) {
+    if (size < minWords && nextIsChild) {
       sections[i + 1] = { path: next.path, blocks: [...section.blocks, ...next.blocks] };
       continue;
     }
@@ -251,11 +259,11 @@ function mergeShortSections(sections: Section[], minTokens: number): Section[] {
  */
 export function chunkMarkdown(markdown: string, options: Partial<ChunkOptions> = {}): Chunk[] {
   const opts = { ...DEFAULT_CHUNK_OPTIONS, ...options };
-  const sections = mergeShortSections(parseSections(markdown), opts.minTokens);
+  const sections = mergeShortSections(parseSections(markdown), opts.minWords);
   const chunks: Chunk[] = [];
 
   for (const section of sections) {
-    const units = section.blocks.flatMap((b) => splitOversized(b, opts.maxTokens));
+    const units = section.blocks.flatMap((b) => splitOversized(b, opts.maxWords));
     let window: Block[] = [];
     let size = 0;
 
@@ -271,17 +279,17 @@ export function chunkMarkdown(markdown: string, options: Partial<ChunkOptions> =
     };
 
     for (const unit of units) {
-      if (window.length && size + unit.tokens > opts.maxTokens) {
+      if (window.length && size + unit.words > opts.maxWords) {
         emit();
-        window = overlapTail(window, opts.overlapTokens);
-        size = window.reduce((n, b) => n + b.tokens, 0);
-        if (size + unit.tokens > opts.maxTokens) {
+        window = overlapTail(window, opts.overlapWords);
+        size = window.reduce((n, b) => n + b.words, 0);
+        if (size + unit.words > opts.maxWords) {
           window = [];
           size = 0;
         }
       }
       window.push(unit);
-      size += unit.tokens;
+      size += unit.words;
     }
     emit();
   }

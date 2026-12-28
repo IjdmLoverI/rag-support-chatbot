@@ -72,11 +72,7 @@ export default async function HomePage() {
               </Link>
             </div>
             <p className="mt-4 text-sm text-muted">
-              {config.ADMIN_PASSWORD === EXAMPLE_ADMIN_PASSWORD && (
-                <>
-                  Demo admin sign-in is in <code className="font-mono">.env.example</code>.{" "}
-                </>
-              )}
+              {config.ADMIN_PASSWORD === EXAMPLE_ADMIN_PASSWORD && "The admin sign-in is filled in for you. "}
               The chat bubble in the corner is the same widget.
             </p>
           </div>

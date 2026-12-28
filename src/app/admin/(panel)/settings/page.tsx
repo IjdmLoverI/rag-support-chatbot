@@ -36,7 +36,7 @@ export default async function SettingsPage() {
   return (
     <>
       <PageHeader title="Widget and settings" description="Embed code, the widget's look, and how this instance is configured." />
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <section aria-labelledby="embed-title" className="card p-5">
           <h2 id="embed-title" className="font-bold">
             Embed on your site
@@ -58,7 +58,7 @@ export default async function SettingsPage() {
           </h2>
           <dl className="divide-y divide-line text-sm">
             {rows.map(([k, v]) => (
-              <div key={k} className="grid grid-cols-[150px_1fr] gap-3 py-2">
+              <div key={k} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:grid-cols-[150px_minmax(0,1fr)] gap-3 py-2">
                 <dt className="text-muted">{k}</dt>
                 <dd className="break-words">{v}</dd>
               </div>
