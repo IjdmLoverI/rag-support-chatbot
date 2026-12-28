@@ -94,9 +94,9 @@ the official Claude and OpenAI SDKs.
   layout.
 - Search quality is measured on 32 fixed questions: the right document is in the top 3 for all 26
   questions the documents cover, and first for 22 of them. Demo mode hands the other six to a person.
-- Answers are measured on the same questions: in demo mode 18 of 26 contain the expected fact,
-  because it quotes sentences instead of writing. No paid model has been measured yet.
-  [All numbers and their limits](docs/evaluation.md).
+- Answers are measured on the same questions. With Claude, 25 or 26 of 26 contain the expected fact,
+  depending on the model, and each cites the right document. Demo mode gets 18, because it quotes
+  sentences instead of writing. [All models, times, costs and limits](docs/evaluation.md#answers).
 - CI runs all of it on every pull request, then builds the Docker image, starts it and asks it
   questions.
 

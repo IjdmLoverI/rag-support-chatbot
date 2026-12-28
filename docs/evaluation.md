@@ -68,10 +68,33 @@ numbers.
 ANTHROPIC_API_KEY=your-key npm run eval -- --answers --provider anthropic
 ```
 
-The same questions and checks, plus tokens (cached ones apart), time to first token and total time,
-p50 and p95. `--provider openai` and `LLM_MODEL` select another model, so models can be compared on
-one set. It sends up to 32 paid requests and never runs in CI. **I have not run it yet, so there are
-no numbers for a real model here.**
+The same questions, passages and checks as above, with the local embedder. One run per model on
+28 December 2026:
+
+| | Demo mode | Haiku 5.5 | Sonnet 5.6 | Opus 5.5 (default) | Opus 5.6 |
+|---|---|---|---|---|---|
+| Answered | 23 of 26 | 26 of 26 | 26 of 26 | 26 of 26 | 26 of 26 |
+| **Fact in the answer** | **18 of 26** | **26 of 26** | **26 of 26** | **26 of 26** | **25 of 26** |
+| Right source cited | 22 of 26 | 26 of 26 | 26 of 26 | 26 of 26 | 26 of 26 |
+| Uncovered questions declined | 6 of 6 | 6 of 6 | 5 of 6 | 5 of 6 | 5 of 6 |
+| First words, p50 / p95 | | 0.8 / 1.1 s | 0.7 / 1.1 s | 2.9 / 5.3 s | 0.7 / 0.8 s |
+| Whole answer, p50 / p95 | | 1.2 / 1.5 s | 1.2 / 1.7 s | 3.7 / 6.3 s | 1.3 / 2.1 s |
+| Cost of 1,000 model calls | | $0.12 | $2.46 | $5.97 | $5.19 |
+
+Both kinds of miss are the strict checks, not wrong answers:
+
+- Opus 5.6 wrote "we can't deliver to Hawaii" (q14). That is right, but not in one of the accepted
+  wordings.
+- Asked about cryptocurrency (n03), three models said that it is not among the listed payment methods
+  and named the ones that are, with a source. The check only accepts handing over.
+
+What the table does not show: that one model answers better than another. The questions are too easy
+for that, and one run with one question of difference is noise. It does show that this help centre
+does not need the most expensive model; `LLM_MODEL` selects another. Times were measured from a
+laptop at home. Costs use the list prices of that day, with prompt caching.
+
+The run sends up to 32 paid requests and never runs in CI. `--provider openai` works the same way;
+no OpenAI model has been measured yet.
 
 ### What it does not measure
 
