@@ -6,7 +6,7 @@ export function decodeText(bytes: Uint8Array): string {
 export function stripFrontMatter(markdown: string): { title: string | null; body: string } {
   const match = /^---\n([\s\S]*?)\n---\n?/.exec(markdown);
   if (!match) return { title: null, body: markdown };
-  const title = /^title:\s*["']?(.+?)["']?\s*$/m.exec(match[1] ?? "")?.[1] ?? null;
+  const title = /^title:(.*)$/m.exec(match[1] ?? "")?.[1]?.trim().replace(/^["']|["']$/g, "") || null;
   return { title, body: markdown.slice(match[0].length) };
 }
 

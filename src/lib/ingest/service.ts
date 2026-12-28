@@ -39,6 +39,9 @@ const hashBytes = (bytes: Uint8Array) => createHash("sha256").update(bytes).dige
 
 const EMBED_BATCH = 16;
 
+/** On a document whose indexing was cut off by a stop or crash and started once more. */
+const RETRIED_FLAG = "retried-after-restart";
+
 export class IngestionService {
   private readonly queue: string[] = [];
   private draining: Promise<void> | null = null;
@@ -130,11 +133,30 @@ export class IngestionService {
     return true;
   }
 
-  /** Picks up documents a stopped server left half done; without this they show "Indexing" for ever. */
+  /**
+   * Picks up documents a stopped server left half done; without this they show "Indexing" for ever.
+   * One that was being indexed gets a single new try: if the server stopped on it twice, the document
+   * itself is the likely cause, and trying again at every start would never let the server up.
+   */
   async resume(): Promise<number> {
-    const stuck = (await this.deps.repo.listDocuments()).filter((d) => d.status === "queued" || d.status === "processing");
-    for (const d of stuck) this.enqueue(d.id);
-    return stuck.length;
+    const { repo, logger, now } = this.deps;
+    let resumed = 0;
+    for (const d of await repo.listDocuments()) {
+      if (d.status !== "queued" && d.status !== "processing") continue;
+      if (d.status === "processing") {
+        const updatedAt = now().toISOString();
+        if (d.flags.includes(RETRIED_FLAG)) {
+          const error = "The server stopped twice while indexing this document. It may be too large or damaged. Re-index it to try again.";
+          await repo.updateDocument(d.id, { status: "failed", error, updatedAt });
+          logger.error("ingest.gave_up", { documentId: d.id });
+          continue;
+        }
+        await repo.updateDocument(d.id, { flags: [...d.flags, RETRIED_FLAG], updatedAt });
+      }
+      this.enqueue(d.id);
+      resumed++;
+    }
+    return resumed;
   }
 
   async reindexAll(): Promise<number> {
@@ -164,9 +186,7 @@ export class IngestionService {
 
   enqueue(id: string): void {
     if (!this.queue.includes(id)) this.queue.push(id);
-    this.draining ??= this.drain().finally(() => {
-      this.draining = null;
-    });
+    this.draining ??= this.drain();
   }
 
   /** Resolves once the queue is empty; used by the seed script and tests. */
@@ -179,8 +199,13 @@ export class IngestionService {
   }
 
   private async drain(): Promise<void> {
-    for (let id = this.queue.shift(); id !== undefined; id = this.queue.shift()) {
-      await this.process(id);
+    try {
+      for (let id = this.queue.shift(); id !== undefined; id = this.queue.shift()) {
+        await this.process(id);
+      }
+    } finally {
+      // In the same step as the last look at the queue, so nothing can be queued in between and wait.
+      this.draining = null;
     }
   }
 
@@ -198,7 +223,12 @@ export class IngestionService {
       const pieces = chunkMarkdown(extraction.markdown, this.deps.chunkOptions);
       if (!pieces.length) throw new UnsupportedDocumentError("No text could be split into chunks.");
 
-      const scanned = pieces.map((p) => ({ ...p, flags: scanForInjection(p.text).flagged ? [INJECTION_FLAG] : [] }));
+      const suspicious = (text: string) => scanForInjection(text).flagged;
+      const badTitle = suspicious(extraction.title);
+      const scanned = pieces.map((p) => ({
+        ...p,
+        flags: badTitle || suspicious(p.text) || p.headingPath.some(suspicious) ? [INJECTION_FLAG] : [],
+      }));
       const embedder = await this.deps.embedder.get();
       const vectors: Float32Array[] = [];
       for (let i = 0; i < scanned.length; i += EMBED_BATCH) {

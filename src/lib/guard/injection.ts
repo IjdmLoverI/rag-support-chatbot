@@ -53,21 +53,36 @@ export function scanForInjection(text: string): InjectionScan {
 
 export const REDACTED_INSTRUCTION = "[removed: text addressed to AI assistants]";
 
-/** Replaces suspicious sentences so they never reach the model or an extractive answer. */
+/** Stands in for removed text while the rest is scanned, because the notice itself names "AI assistants". */
+const REMOVED = "\u0000";
+
+/**
+ * Replaces suspicious sentences so they never reach the model or an extractive answer. An order
+ * spread over several lines (a list, a code block) is no single sentence: then its lines go.
+ */
 export function redactInjectedSentences(text: string): string {
   if (!PATTERNS.some((p) => p.re.test(text))) return text;
   let redacted = false;
-  const out = text
+  let out = text
     .split(/\n/)
     .map((line) =>
       splitSentences(line)
         .map((s) => {
           if (!scanForInjection(s).flagged) return s;
           redacted = true;
-          return REDACTED_INSTRUCTION;
+          return REMOVED;
         })
         .join(" "),
     )
     .join("\n");
-  return redacted ? out : text;
+  if (!redacted) out = text;
+  // The patterns with an exemption are judged per sentence, which the pass above has done.
+  for (const { re } of PATTERNS.filter((p) => !p.unless)) {
+    for (let match = re.exec(out); match; match = re.exec(out)) {
+      const start = out.lastIndexOf("\n", match.index) + 1;
+      const end = out.indexOf("\n", match.index + match[0].length);
+      out = `${out.slice(0, start)}${REMOVED}${end === -1 ? "" : out.slice(end)}`;
+    }
+  }
+  return out.split(REMOVED).join(REDACTED_INSTRUCTION);
 }

@@ -7,13 +7,15 @@ import { ChunkText } from "@/components/chunk-text";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Source" };
 
+/** The address without its query: this page is public, and a query can hold a signature or a token. */
 function OriginalLink({ url }: { url: string | null }) {
   if (!url) return null;
+  const [address] = url.split(/[?#]/);
   return (
     <>
       {" "}
       &middot;{" "}
-      <a className="font-semibold text-accent-text underline" href={url} rel="noopener noreferrer">
+      <a className="font-semibold text-accent-text underline" href={address} rel="noopener noreferrer">
         Original page
       </a>
     </>

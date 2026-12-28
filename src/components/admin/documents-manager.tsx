@@ -178,6 +178,7 @@ export function DocumentsManager({ initialDocuments, initialEmbedder, maxUploadM
           <span className="text-sm text-muted">
             Drop files here or choose them. PDF, Markdown, HTML, TXT or DOCX, up to {maxUploadMb} MB each.
           </span>
+          <span className="text-sm text-muted">Visitors can open the full text of everything you add here.</span>
           <input
             ref={fileInput}
             id="file-upload"

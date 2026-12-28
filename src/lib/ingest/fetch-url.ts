@@ -89,7 +89,7 @@ for (const [subnet, prefix] of [
 }
 
 /** The eight 16-bit groups of a valid IPv6 address, in any notation (compressed, dotted tail). */
-function ipv6Groups(address: string): number[] {
+export function ipv6Groups(address: string): number[] {
   let text = address.toLowerCase();
   const dotted = /^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text);
   if (dotted) {
@@ -104,7 +104,7 @@ function ipv6Groups(address: string): number[] {
 }
 
 /** The IPv4 address inside an IPv4-mapped IPv6 address (::ffff:a.b.c.d, also written ::ffff:7f00:1). */
-function mappedIpv4(address: string): string | null {
+export function mappedIpv4(address: string): string | null {
   const g = ipv6Groups(address);
   if (g.length !== 8 || g.slice(0, 5).some((x) => x !== 0) || g[5] !== 0xffff) return null;
   const hi = g[6] as number;
@@ -177,10 +177,15 @@ export const pinnedTransport: Transport = (url, init) =>
           else if (value !== undefined) headers.set(key, value);
         }
         const status = incoming.statusCode ?? 502;
-        const noBody = status === 204 || status === 304 || status < 200;
+        const noBody = status === 204 || status === 205 || status === 304 || status < 200;
         if (noBody) incoming.resume();
         const body = noBody ? null : (Readable.toWeb(incoming) as ReadableStream<Uint8Array>);
-        resolve(new Response(body, { status: Math.min(Math.max(status, 200), 599), headers }));
+        try {
+          resolve(new Response(body, { status: Math.min(Math.max(status, 200), 599), headers }));
+        } catch (error) {
+          // Thrown in here it would reach nobody, and the import would wait for ever.
+          reject(error);
+        }
       },
     );
     request.on("error", reject);
