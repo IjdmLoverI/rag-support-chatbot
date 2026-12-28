@@ -46,7 +46,7 @@ All settings are environment variables; `.env.example` lists them with defaults.
 | `SESSION_SECRET` | random per boot | Signs the admin cookie; set it so sessions survive restarts |
 | `BOT_ID`, `BOT_NAME`, `COMPANY_NAME`, `BOT_GREETING`, `BOT_COLOR` | Kitebird values | First-boot bot defaults; later edited in the admin |
 | `WIDGET_ALLOWED_ORIGINS` | `http://localhost:3211` | Global embed allowlist (comma-separated) |
-| `DEMO_DATA` | `false` (`true` in `.env.example` and Docker) | Fill an empty database with the sample help centre and two weeks of fictional conversations |
+| `DEMO_DATA` | `false` (`true` in `.env.example` and `docker-compose.yml`) | Fill an empty database with the sample help centre and two weeks of fictional conversations |
 | `PUBLIC_DEMO`, `DEMO_RESET_HOURS` | `false`, `6` | A demo strangers can open: see [demo-hosting.md](demo-hosting.md) |
 | `LLM_PROVIDER` | `auto` | `auto`, `demo`, `anthropic`, `openai` |
 | `LLM_MODEL` | `claude-opus-5-5` for Anthropic | Model override |

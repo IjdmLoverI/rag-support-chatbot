@@ -31,6 +31,7 @@ docker run -d --init --restart unless-stopped --name assistant -p 127.0.0.1:3201
   rag-support-chatbot
 
 docker run -d --init --restart unless-stopped --name store -p 127.0.0.1:3211:3211 --memory 128m \
+  --no-healthcheck \
   -e APP_URL=https://assistant.example.com \
   rag-support-chatbot node scripts/customer-site.mjs
 ```
@@ -50,4 +51,4 @@ starts fresh every time.
 **Memory:** MEMORY_PLACEHOLDER
 
 **Health check:** `GET /api/health` answers 200 with the number of indexed documents. The image
-already has a Docker health check on it.
+already has a Docker health check on it; the store has no such page, so the check is off there.

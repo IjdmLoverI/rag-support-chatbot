@@ -40,16 +40,16 @@ Three things to ask in the chat:
 
 ## What it does
 
-- **Answers from your documents.** PDF, Word, Markdown, HTML, text files or a web address. Every
-  answer has numbered links to its sources.
+- **Answers from your documents.** PDF, Word, Markdown, HTML, text files or a web address.
+  Answers carry numbered links to the exact passages they use.
 - **Says when it does not know.** The question goes to a person with the conversation attached: an
   inbox in the admin, plus Slack, Telegram or email.
 - **Goes on any website with one script tag.** It works on phones, with the keyboard alone and in
   dark mode, and it loads only on the sites you allow.
 - **Shows what customers ask.** Questions per day, ratings, most used documents, and the questions
   your documents do not answer yet.
-- **Careful by default.** Text hidden in a document cannot give the bot orders. Personal data is
-  masked in logs. Message and daily limits keep the model bill under control.
+- **Careful by default.** Documents are treated as data, not as orders: sentences that try to
+  instruct the bot are flagged and removed before it answers. Personal data is masked in logs. Message and daily limits keep the model bill under control.
 
 | Handoff inbox | Analytics |
 |---|---|

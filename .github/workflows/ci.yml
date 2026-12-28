@@ -62,5 +62,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker compose up -d --build --wait
       - run: docker compose exec -T app node --input-type=module - < scripts/smoke.mjs
+      # The build stage has the sources and the downloaded model; its layers are already cached.
+      - name: Retrieval eval (local embedding model, the default)
+        run: |
+          docker build --quiet --target build -t rag-build .
+          docker run --rm -e MODEL_CACHE_DIR=/app/models -e ALLOW_MODEL_DOWNLOAD=false rag-build npm run eval -- --embedder local
       - if: failure()
         run: docker compose logs
