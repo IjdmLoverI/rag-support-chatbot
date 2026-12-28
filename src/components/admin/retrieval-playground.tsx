@@ -3,10 +3,10 @@
 import { useState, type FormEvent } from "react";
 import { Badge } from "@/components/admin/ui";
 import { plainText } from "@/lib/format";
-import type { RetrievalResult } from "@/lib/search/retriever";
+import type { PlaygroundResult } from "@/app/api/admin/retrieval/route";
 
 export function RetrievalPlayground() {
-  const [result, setResult] = useState<RetrievalResult | null>(null);
+  const [result, setResult] = useState<PlaygroundResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -18,7 +18,7 @@ export function RetrievalPlayground() {
     setPending(true);
     setError(null);
     const response = await fetch(`/api/admin/retrieval?q=${encodeURIComponent(q)}&mode=${data.get("mode")}`);
-    const body = (await response.json().catch(() => ({}))) as RetrievalResult & { message?: string };
+    const body = (await response.json().catch(() => ({}))) as PlaygroundResult & { message?: string };
     setPending(false);
     if (!response.ok) {
       setError(body.message ?? "Search failed.");
@@ -51,8 +51,8 @@ export function RetrievalPlayground() {
         {result && (
           <>
             <p className="mb-2 flex flex-wrap gap-2 text-xs">
-              <Badge tone={result.confidence.answerable ? "ok" : "warn"}>
-                {result.confidence.answerable ? "Answerable" : "Would hand off"}
+              <Badge tone={result.wouldAnswer ? "ok" : "warn"}>
+                {result.wouldAnswer ? "Answerable" : "Would hand off"}
               </Badge>
               <Badge>coverage {result.confidence.coverage.toFixed(2)}</Badge>
               <Badge>top cosine {result.confidence.topCosine === null ? "n/a" : result.confidence.topCosine.toFixed(2)}</Badge>

@@ -41,6 +41,7 @@ const schema = z.object({
   LLM_MODEL: optionalText,
   LLM_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("low"),
   LLM_MAX_TOKENS: z.coerce.number().int().min(256).max(64000).default(4096),
+  LLM_TIMEOUT_SECONDS: z.coerce.number().int().min(5).max(600).default(90),
   LLM_FALLBACKS: z.enum(["default", "off"]).default("default"),
   ANTHROPIC_API_KEY: optionalText,
   ANTHROPIC_BASE_URL: optionalText,
@@ -107,7 +108,7 @@ export const EXAMPLE_SESSION_SECRET = "local-dev-session-secret-change-me-012345
 const MIN_SECRET_LENGTH = 32;
 const MIN_PASSWORD_LENGTH = 12;
 
-function isLoopbackHost(hostname: string): boolean {
+export function isLoopbackHost(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "");
   return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127\./.test(host);
 }
@@ -115,8 +116,9 @@ function isLoopbackHost(hostname: string): boolean {
 /**
  * A production build served on a public URL refuses the published example secrets, a missing or
  * short session secret and a weak admin password. Local `next start` (APP_URL on localhost, as
- * the e2e suite runs it) keeps working with the demo values. A public demo has a read-only admin,
- * so its published password and a session secret generated at boot are fine there.
+ * the e2e suite runs it) keeps working with the demo values, on localhost only (see
+ * auth/demo-secrets.ts). A public demo has a read-only admin, so its published password and a
+ * session secret generated at boot are fine there.
  */
 function assertDeployable(raw: RawConfig): void {
   if (raw.NODE_ENV !== "production" || isLoopbackHost(new URL(raw.APP_URL).hostname)) return;

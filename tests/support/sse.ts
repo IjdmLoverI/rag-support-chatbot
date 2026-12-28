@@ -14,7 +14,7 @@ export function sseResponse(events: { event?: string; data: unknown }[], init: R
 }
 
 /** A Messages API stream that writes `texts` as text deltas and ends with `stopReason`. */
-export function anthropicStream(texts: string[], stopReason = "end_turn", extraBlocks: unknown[] = []) {
+export function anthropicStream(texts: string[], stopReason = "end_turn", extraBlocks: unknown[] = [], usage: Record<string, unknown> = {}) {
   const events: { event: string; data: unknown }[] = [
     {
       event: "message_start",
@@ -41,14 +41,14 @@ export function anthropicStream(texts: string[], stopReason = "end_turn", extraB
     ...extraBlocks.map((data) => ({ event: (data as { type: string }).type, data })),
     {
       event: "message_delta",
-      data: { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 20 } },
+      data: { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 20, ...usage } },
     },
     { event: "message_stop", data: { type: "message_stop" } },
   ];
   return sseResponse(events);
 }
 
-export function openaiStream(texts: string[]) {
+export function openaiStream(texts: string[], finishReason: string | null = "stop") {
   return sseResponse([
     ...texts.map((content, i) => ({
       data: {
@@ -65,7 +65,17 @@ export function openaiStream(texts: string[]) {
         object: "chat.completion.chunk",
         created: 1,
         model: "gpt-5-mini",
-        choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+        choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
+      },
+    },
+    {
+      data: {
+        id: "chatcmpl-test",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "gpt-5-mini-2025-08-07",
+        choices: [],
+        usage: { prompt_tokens: 900, completion_tokens: 40, total_tokens: 940, prompt_tokens_details: { cached_tokens: 512 } },
       },
     },
     { data: "[DONE]" },

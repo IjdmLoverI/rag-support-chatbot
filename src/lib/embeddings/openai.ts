@@ -13,13 +13,13 @@ export interface OpenAIEmbedderOptions {
 export class OpenAIEmbedder implements Embedder {
   readonly provider = "openai" as const;
   readonly id: string;
-  readonly dimensions = 1536;
+  // Not measured: tune it on your own questions before relying on it (see docs/evaluation.md).
   readonly relevanceThreshold = 0.35;
   private readonly client: OpenAI;
 
   constructor(private readonly options: OpenAIEmbedderOptions) {
     this.id = `openai:${options.model}`;
-    this.client = new OpenAI({ apiKey: options.apiKey, baseURL: options.baseURL, fetch: options.fetch });
+    this.client = new OpenAI({ apiKey: options.apiKey, baseURL: options.baseURL, fetch: options.fetch, timeout: 30_000 });
   }
 
   async embed(texts: string[]): Promise<Float32Array[]> {

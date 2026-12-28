@@ -25,6 +25,7 @@ export function createAnswerProvider(
       model: config.LLM_MODEL ?? DEFAULT_ANTHROPIC_MODEL,
       effort: config.LLM_EFFORT,
       maxTokens: config.LLM_MAX_TOKENS,
+      timeoutMs: config.LLM_TIMEOUT_SECONDS * 1000,
       fallbacks: config.LLM_FALLBACKS === "default",
       filterInjection,
     });
@@ -35,6 +36,7 @@ export function createAnswerProvider(
       baseURL: config.OPENAI_BASE_URL,
       model: config.LLM_PROVIDER === "openai" && config.LLM_MODEL ? config.LLM_MODEL : config.OPENAI_MODEL,
       maxTokens: config.LLM_MAX_TOKENS,
+      timeoutMs: config.LLM_TIMEOUT_SECONDS * 1000,
       filterInjection,
     });
   }

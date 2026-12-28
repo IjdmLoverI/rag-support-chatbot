@@ -2,7 +2,6 @@ export interface Embedder {
   /** Stable id stored next to every vector; vectors from different ids are never compared. */
   readonly id: string;
   readonly provider: "local" | "hash" | "openai";
-  readonly dimensions: number;
   /**
    * Cosine similarity above which the best passage is treated as on-topic. Each model has its
    * own scale, so the threshold travels with the embedder.

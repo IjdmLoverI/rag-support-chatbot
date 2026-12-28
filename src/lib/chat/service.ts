@@ -5,9 +5,10 @@ import { sourceHref } from "@/lib/format";
 import { errorMessage, type Logger } from "@/lib/guard/logger";
 import { parseCitations } from "@/lib/llm/citations";
 import { notFoundAnswer } from "@/lib/llm/extractive";
-import { NO_ANSWER_PREFIX, type ChatTurn } from "@/lib/llm/prompt";
-import { ProviderRefusalError, type AnswerProvider } from "@/lib/llm/types";
-import type { HybridRetriever, RetrievedPassage } from "@/lib/search/retriever";
+import { readReply, readReplyStart } from "@/lib/llm/no-answer";
+import type { ChatTurn } from "@/lib/llm/prompt";
+import { ProviderRefusalError, type AnswerProvider, type AnswerUsage } from "@/lib/llm/types";
+import type { HybridRetriever, RetrievalConfidence, RetrievedPassage } from "@/lib/search/retriever";
 import { tokenize } from "@/lib/search/tokenize";
 
 export interface SourceRef {
@@ -99,6 +100,11 @@ export function retrievalQuery(message: string, history: ChatTurn[]): string {
   return previous ? `${previous.content} ${message}` : message;
 }
 
+/** The extractive demo needs a confident match; an LLM gets the looser gate and may still decline. */
+export function passesGate(provider: AnswerProvider, confidence: RetrievalConfidence): boolean {
+  return provider.id === "demo" ? confidence.answerable : confidence.relevant;
+}
+
 function citationFor(n: number, sources: SourceRef[]): Citation {
   const s = sources[n - 1] as SourceRef;
   return { n, chunkId: s.chunkId, documentId: s.documentId, title: s.title, section: s.section };
@@ -144,6 +150,7 @@ export class ChatService {
     const history: ChatTurn[] = (await repo.listMessages(conversation.id)).map((m) => ({
       role: m.role,
       content: m.content,
+      answered: m.answered,
     }));
 
     const userMessageId = randomUUID();
@@ -184,8 +191,7 @@ export class ChatService {
     }));
 
     const assistantId = randomUUID();
-    // The extractive demo needs a confident match; an LLM gets the looser gate and may still decline.
-    const gate = provider.id === "demo" ? retrieval.confidence.answerable : retrieval.confidence.relevant;
+    const gate = passesGate(provider, retrieval.confidence);
     const mode: AnswerMode = gate ? provider.id : "none";
     yield {
       type: "meta",
@@ -201,6 +207,11 @@ export class ChatService {
     let pending = "";
     let decided = false;
     let failure: string | null = null;
+    let usage: AnswerUsage | null = null;
+    let firstTokenMs: number | null = null;
+    const asked = Date.now();
+    /** For the log: null in demo mode, without a model call, and when the visitor left before the end. */
+    const llm = () => (usage ? { ...usage, firstTokenMs, ms: Date.now() - asked } : null);
 
     if (answered) {
       try {
@@ -211,6 +222,11 @@ export class ChatService {
           context: { botName: bot.name, companyName: bot.companyName },
           signal: input.signal,
         })) {
+          if (event.type === "usage") {
+            usage = event.usage;
+            continue;
+          }
+          firstTokenMs ??= Date.now() - asked;
           if (decided) {
             text += event.text;
             yield { type: "delta", text: event.text };
@@ -218,28 +234,24 @@ export class ChatService {
           }
           // Hold back the first characters until we know whether the model said NO_ANSWER.
           pending += event.text;
-          const head = pending.trimStart();
-          if (head.length >= NO_ANSWER_PREFIX.length || !NO_ANSWER_PREFIX.startsWith(head)) {
+          const start = readReplyStart(pending, false);
+          if (start) {
             decided = true;
-            if (head.startsWith(NO_ANSWER_PREFIX)) {
-              answered = false;
-              text = head.slice(NO_ANSWER_PREFIX.length).trimStart();
-            } else {
-              text = pending;
-            }
-            if (text) yield { type: "delta", text };
+            answered = !start.declined;
+            text = start.text;
+            yield { type: "delta", text };
           }
         }
         if (!decided) {
-          const head = pending.trimStart();
-          if (head.startsWith(NO_ANSWER_PREFIX)) {
-            answered = false;
-            text = head.slice(NO_ANSWER_PREFIX.length).trim();
-          } else {
-            text = pending;
-          }
+          const start = readReplyStart(pending, true);
+          answered = !start?.declined;
+          text = start?.text ?? "";
           if (text) yield { type: "delta", text };
         }
+        const reply = readReply(text);
+        // An empty reply answers nothing either.
+        if (reply.declined || !reply.text.trim()) answered = false;
+        text = reply.text;
       } catch (error) {
         // A client that went away aborts the provider call; that is not a provider failure.
         if (!input.signal?.aborted) {
@@ -249,6 +261,7 @@ export class ChatService {
             conversationId: conversation.id,
             provider: provider.id,
             error: errorMessage(error),
+            llm: llm(),
           });
         }
       }
@@ -257,7 +270,7 @@ export class ChatService {
     if (input.signal?.aborted) {
       // Nobody is listening any more. Keep what was written, marked as neither answered nor
       // unanswered, so analytics count it in neither and the transcript shows it was cut off.
-      const partial = parseCitations((decided ? text : pending).trim(), sources.length);
+      const partial = parseCitations(text.trim(), sources.length);
       const citations = partial.used.map((n) => citationFor(n, sources));
       await this.saveAssistant(assistantId, conversation.id, userMessageId, partial.text, null, mode, citations, retrieval.passages, started);
       logger.info("chat.abandoned", { conversationId: conversation.id, mode, chars: partial.text.length, ms: Date.now() - started });
@@ -288,6 +301,9 @@ export class ChatService {
       coverage: Number(retrieval.confidence.coverage.toFixed(3)),
       topCosine: retrieval.confidence.topCosine === null ? null : Number(retrieval.confidence.topCosine.toFixed(3)),
       cited: citations.map((c) => c.n),
+      // An answer that names no passage cannot be checked by the visitor.
+      uncited: answered && !citations.length,
+      llm: llm(),
       ms: Date.now() - started,
     });
     yield { type: "done", answered, text: finalText, citations, handoffSuggested: !answered };
