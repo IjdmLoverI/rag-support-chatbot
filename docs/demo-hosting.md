@@ -6,12 +6,16 @@
   quoted from the documents; embeddings run on the local model inside the image.
 - **Nothing to break.** Everyone can sign in to the admin and look around, but every change is
   refused. One visitor cannot sign the others out or lock the sign-in page.
-- **No personal data kept.** Emails and names left in the handoff form are masked, and emails,
-  phone and card numbers in messages are cut out, before anything is stored. All visitor data is
-  deleted every `DEMO_RESET_HOURS` (default 6) and at every start; the fictional conversations come
-  back with fresh dates.
+- **Little personal data kept.** Emails and names left in the handoff form are masked, and emails,
+  phone and card numbers in messages are cut out, before anything is stored. Names and postal
+  addresses typed into a message are not recognised. All visitor data is deleted every
+  `DEMO_RESET_HOURS` (default 6) and at every start; the fictional conversations come back with fresh
+  dates.
+- **Visitors do not see each other.** The admin shows "Hidden on the public demo" in place of
+  whatever visitors typed. Only the fictional conversations are readable.
 - **Limits.** 20 messages a minute and 10 handoffs an hour per visitor, 2,000 messages and 200
-  handoffs a day in total, 1,000 characters per message. No uploads.
+  handoffs a day in total, 1,000 characters per message. The search
+  playground in the admin has the 20 a minute limit too. No uploads.
 
 ## What to run
 

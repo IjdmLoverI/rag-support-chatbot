@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { MessagesSquare } from "lucide-react";
 import { LoginForm } from "@/components/admin/login-form";
+import { publishedSecretsExposed } from "@/lib/auth/demo-secrets";
 import { getAdminSession } from "@/lib/auth/guard";
 import { EXAMPLE_ADMIN_PASSWORD } from "@/lib/config";
 import { getContainer } from "@/lib/container";
@@ -13,10 +15,9 @@ export default async function LoginPage() {
   if (await getAdminSession()) redirect("/admin");
   const { config } = await getContainer();
   const configured = Boolean(config.ADMIN_EMAIL && config.ADMIN_PASSWORD);
-  // Only on a local instance or a read-only public demo: any other public deployment refuses the
-  // published password.
+  // Only on localhost or a read-only public demo: anywhere else the published password is refused.
   const demo =
-    config.ADMIN_EMAIL && config.ADMIN_PASSWORD === EXAMPLE_ADMIN_PASSWORD
+    config.ADMIN_EMAIL && config.ADMIN_PASSWORD === EXAMPLE_ADMIN_PASSWORD && !publishedSecretsExposed(config, await headers())
       ? { email: config.ADMIN_EMAIL, password: config.ADMIN_PASSWORD }
       : undefined;
   return (

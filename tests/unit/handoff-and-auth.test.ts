@@ -89,6 +89,29 @@ describe("notifiers (network mocked)", () => {
     expect(body).not.toHaveProperty("parse_mode");
   });
 
+  it("keeps a long handoff under Telegram's limit, with the inbox link", async () => {
+    const f = okFetch();
+    const long = { ...ticket, question: "word ".repeat(400), transcript: Array.from({ length: 6 }, () => ({ ...ticket.transcript[0]!, content: "text ".repeat(120) })) };
+    const message = formatTicketMessage(long, "http://localhost:3201");
+    expect(message.text.length).toBeGreaterThan(4096);
+    await new TelegramNotifier("123:abc", "-100200", f, "https://tg.test").send(long, message);
+    const { text } = JSON.parse(String((f.mock.calls[0] as [string, RequestInit])[1].body)) as { text: string };
+    expect(text.length).toBeLessThanOrEqual(4096);
+    expect(text).toMatch(/Open in the inbox: http:\/\/localhost:3201\/admin\/inbox\?ticket=t1$/);
+  });
+
+  it("writes the subject on one line", () => {
+    expect(formatTicketMessage({ ...ticket, question: "One\r\ntwo\n three" }, "http://localhost:3201").subject).toBe("[KB-1001] One two three");
+  });
+
+  it("gives every channel a time limit", async () => {
+    const f = okFetch();
+    await new SlackNotifier("https://hooks.slack.test/x", f).send(ticket, message);
+    await new TelegramNotifier("t", "1", f).send(ticket, message);
+    await new EmailNotifier({ apiKey: "k", from: "a", to: "b" }, f).send(ticket, message);
+    expect(f.mock.calls.map((c) => (c as [string, RequestInit])[1].signal)).toEqual(Array(3).fill(expect.any(AbortSignal)));
+  });
+
   it("sends email with reply-to set to the visitor", async () => {
     const f = okFetch();
     await new EmailNotifier({ apiKey: "re_test", from: "bot@kitebird.example", to: "a@kitebird.example, b@kitebird.example" }, f, "https://mail.test/emails").send(ticket, message);
@@ -195,6 +218,13 @@ describe("CORS and client IP", () => {
     expect(clientIp(withXff("1.1.1.1, 198.51.100.4, 10.0.0.2"), { trustProxyHops: 2 })).toBe("198.51.100.4");
     // Fewer entries than proxies: the request did not come through all of them.
     expect(clientIp(withXff("198.51.100.4"), { trustProxyHops: 2 })).toBe(UNTRUSTED_CLIENT);
+  });
+
+  it("counts the addresses of one IPv6 connection as one visitor", () => {
+    const ip = (address: string) => clientIp(withXff(address), { trustProxyHops: 1 });
+    expect(ip("2001:db8:1:2::1")).toBe(ip("2001:db8:1:2:aaaa:bbbb:cccc:dddd"));
+    expect(ip("2001:db8:1:2::1")).not.toBe(ip("2001:db8:1:3::1"));
+    expect(ip("::ffff:198.51.100.4")).toBe("198.51.100.4");
   });
 
   it("prefers a platform header the edge overwrites", () => {

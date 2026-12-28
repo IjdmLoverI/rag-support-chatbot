@@ -43,6 +43,20 @@ export async function POST(request: Request) {
       "Retry-After": String(limit.retryAfterSeconds),
     });
   }
+
+  const typed = body.message.trim();
+  if (!typed) return errorJson(400, "empty_message", "Type a question first.", cors.headers);
+  if (typed.length > config.MAX_MESSAGE_CHARS) {
+    return errorJson(
+      413,
+      "message_too_long",
+      `Messages are limited to ${config.MAX_MESSAGE_CHARS} characters.`,
+      cors.headers,
+    );
+  }
+  if (!(await repo.getBot(body.botId))) return errorJson(404, "unknown_bot", "Unknown bot.", cors.headers);
+
+  // Counted last, so requests that never reach the model cannot use the day's budget up.
   const budget = limits.chatDaily.check("all");
   if (!budget.allowed) {
     logger.warn("chat.daily_limit_reached", { limit: config.CHAT_DAILY_LIMIT });
@@ -52,18 +66,9 @@ export async function POST(request: Request) {
     });
   }
 
-  // On a public demo, emails, phone and card numbers are cut out before anything is stored.
-  const message = config.PUBLIC_DEMO ? redactPii(body.message.trim()) : body.message.trim();
-  if (!message) return errorJson(400, "empty_message", "Type a question first.", cors.headers);
-  if (message.length > config.MAX_MESSAGE_CHARS) {
-    return errorJson(
-      413,
-      "message_too_long",
-      `Messages are limited to ${config.MAX_MESSAGE_CHARS} characters.`,
-      cors.headers,
-    );
-  }
-  if (!(await repo.getBot(body.botId))) return errorJson(404, "unknown_bot", "Unknown bot.", cors.headers);
+  // On a public demo, emails, phone and card numbers are cut out before anything is stored. After
+  // the length check, because the patterns are slow on very long text.
+  const message = config.PUBLIC_DEMO ? redactPii(typed) : typed;
 
   const encoder = new TextEncoder();
   // One signal for "the visitor is gone", whether the request was aborted or the response

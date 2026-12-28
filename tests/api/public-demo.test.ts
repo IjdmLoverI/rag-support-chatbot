@@ -10,6 +10,7 @@ import { POST as handoff } from "@/app/api/handoff/route";
 import { EXAMPLE_ADMIN_PASSWORD, loadConfig } from "@/lib/config";
 import { setContainerForTests, type Container } from "@/lib/container";
 import { ensureDemoData, resetDemoData } from "@/lib/demo/demo-data";
+import { hideVisitorText, HIDDEN_TEXT } from "@/lib/demo/privacy";
 import { createEmbedderProvider } from "@/lib/embeddings";
 import { SAMPLES, testContainer, withSamples } from "../support/container";
 import { adminCookie, adminRequest, APP, CUSTOMER, post, readEvents } from "./helpers";
@@ -81,6 +82,40 @@ describe("public demo", () => {
     // The whole phone number, not just "555": random ids contain those digits now and then.
     expect(stored).not.toMatch(/jane|doe|415\D{0,3}555/i);
     expect((await c.repo.listTickets())[0]).toMatchObject({ email: "j***@example.com", name: "J***" });
+  });
+
+  it("shows nobody what other visitors typed, in no admin view", async () => {
+    const c = publicDemo();
+    await c.ready;
+    await ensureDemoData(c, SAMPLES);
+    const rude = "Zorbulate the frobnicator";
+    for (let i = 0; i < 3; i++) await (await chat(post("/api/chat", { botId: "kitebird", message: `${rude} ${i}` }, { origin: CUSTOMER }))).text();
+    const [mine] = await c.repo.listConversations(1, 0);
+    const reply = (await c.repo.listMessages(mine?.id ?? "")).at(-1);
+    await c.repo.setFeedback(reply?.id ?? "", -1);
+    await handoff(post("/api/handoff", { botId: "kitebird", conversationId: mine?.id, email: "x@frobnicator.example", question: rude }, { origin: CUSTOMER }));
+
+    const seen = hideVisitorText(c.repo);
+    const everything = async (repo: Container["repo"]) => {
+      const conversations = await repo.listConversations(100, 0);
+      const tickets = await repo.listTickets();
+      return JSON.stringify([
+        conversations,
+        await Promise.all(conversations.map((v) => repo.listMessages(v.id))),
+        await Promise.all(conversations.map(async (v) => repo.getMessage((await repo.listMessages(v.id))[0]?.id ?? ""))),
+        tickets,
+        await Promise.all(tickets.map((t) => repo.getTicket(t.id))),
+        await repo.listOutbox(100),
+        await repo.getAnalytics("2000-01-01", 14),
+      ]);
+    };
+    expect(await everything(c.repo)).toMatch(/frobnicator/i);
+    expect(await everything(seen)).not.toMatch(/frobnicator/i);
+
+    const analytics = await seen.getAnalytics("2000-01-01", 14);
+    expect(analytics.unansweredQuestions.filter((q) => q.question === HIDDEN_TEXT)).toMatchObject([{ count: 3 }]);
+    expect((await seen.listTickets()).map((t) => t.email)).toContain("sam.rider@example.com");
+    expect(await seen.countConversations()).toBe(await c.repo.countConversations());
   });
 
   it("starts on a public URL without secrets and drops every paid key", () => {

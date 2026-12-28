@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { publishedSecretsExposed } from "@/lib/auth/demo-secrets";
 import { currentSessionVersion } from "@/lib/auth/guard";
 import { checkCredentials, createSessionToken, sessionCookie } from "@/lib/auth/session";
 import { EXAMPLE_ADMIN_PASSWORD } from "@/lib/config";
@@ -15,6 +16,14 @@ export async function POST(request: Request) {
   const { config, limits, logger, now } = container;
 
   if (!isOwnOrigin(request, config.appOrigin)) return errorJson(403, "bad_origin", "Cross-site request blocked.");
+
+  if (publishedSecretsExposed(config, request.headers)) {
+    return errorJson(
+      403,
+      "demo_credentials",
+      "The demo password and session secret work on localhost only. Set your own ADMIN_PASSWORD and SESSION_SECRET and restart the server.",
+    );
+  }
 
   // A public demo prints its password on the sign-in page: there is nothing to guess, and a
   // limit would only let one visitor lock the others out.

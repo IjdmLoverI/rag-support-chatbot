@@ -1,5 +1,7 @@
 # docker compose up   ->   http://localhost:3310 (assistant), http://localhost:3311 (demo store)
 # No keys needed. Taken ports? Set APP_PORT and STORE_PORT.
+# Other settings come from the shell or a .env file. Before anyone but you can open it, set at least
+# APP_URL, ADMIN_PASSWORD and SESSION_SECRET (docs/deployment.md).
 services:
   app:
     build: .
@@ -8,12 +10,16 @@ services:
     ports:
       - "127.0.0.1:${APP_PORT:-3310}:3201"
     environment:
-      APP_URL: http://localhost:${APP_PORT:-3310}
-      CUSTOMER_SITE_URL: http://localhost:${STORE_PORT:-3311}
-      WIDGET_ALLOWED_ORIGINS: http://localhost:${STORE_PORT:-3311},http://127.0.0.1:${STORE_PORT:-3311}
-      DEMO_DATA: "true"
-      ADMIN_EMAIL: admin@kitebird.example
-      ADMIN_PASSWORD: demo-admin-2026
+      APP_URL: ${APP_URL:-http://localhost:${APP_PORT:-3310}}
+      CUSTOMER_SITE_URL: ${CUSTOMER_SITE_URL:-http://localhost:${STORE_PORT:-3311}}
+      WIDGET_ALLOWED_ORIGINS: ${WIDGET_ALLOWED_ORIGINS:-http://localhost:${STORE_PORT:-3311},http://127.0.0.1:${STORE_PORT:-3311}}
+      DEMO_DATA: ${DEMO_DATA:-true}
+      PUBLIC_DEMO: ${PUBLIC_DEMO:-false}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@kitebird.example}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-demo-admin-2026}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-}
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
       # Optional: written answers instead of quotes, live handoff messages.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -30,7 +36,7 @@ services:
     ports:
       - "127.0.0.1:${STORE_PORT:-3311}:3211"
     environment:
-      APP_URL: http://localhost:${APP_PORT:-3310}
+      APP_URL: ${APP_URL:-http://localhost:${APP_PORT:-3310}}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3211').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 10s

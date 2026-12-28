@@ -48,6 +48,12 @@ const VISITS: Visit[] = [
   { daysAgo: 0, hour: 8, questions: ["Is it ok to ride in heavy rain?"], feedback: ["up"] },
 ];
 
+/** What the visits above contain, to tell it from what real visitors typed. */
+export const FICTIONAL_QUESTIONS: ReadonlySet<string> = new Set(
+  VISITS.flatMap((v) => [...v.questions, ...(v.handoff?.question ? [v.handoff.question] : [])]),
+);
+export const FICTIONAL_EMAILS: ReadonlySet<string> = new Set(VISITS.flatMap((v) => (v.handoff ? [v.handoff.email] : [])));
+
 /** Demo conversations are fictional, so they never reach a paid model or a live notification channel. */
 function offline(config: AppConfig): AppConfig {
   return {

@@ -69,9 +69,9 @@ describe("admin sessions can be revoked", () => {
     const attempt = (password: string, i: number) =>
       login(post("/api/admin/login", { email: "admin@kitebird.example", password }, { origin: APP, "cf-connecting-ip": `198.51.100.${i}` }));
     const statuses: number[] = [];
-    for (let i = 0; i < 31; i++) statuses.push((await attempt(`guess-${i}`, i)).status);
-    expect(statuses.slice(0, 30).every((s) => s === 401)).toBe(true);
-    expect(statuses[30]).toBe(429);
+    for (let i = 0; i < 301; i++) statuses.push((await attempt(`guess-${i}`, i)).status);
+    expect(statuses.slice(0, 300).every((s) => s === 401)).toBe(true);
+    expect(statuses[300]).toBe(429);
   });
 
   it("rejects a validly signed token for another account", async () => {

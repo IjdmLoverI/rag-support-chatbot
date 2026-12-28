@@ -94,8 +94,9 @@ export function createContainer(overrides: ContainerOverrides = {}): Container {
     login: new RateLimiter({ limit: 10, windowMs: 15 * minute, now: clock }),
     chatDaily: new RateLimiter({ limit: config.CHAT_DAILY_LIMIT, windowMs: day, now: clock }),
     handoffDaily: new RateLimiter({ limit: config.HANDOFF_DAILY_LIMIT, windowMs: day, now: clock }),
-    // Failed sign-ins from anywhere: caps password guessing even across many addresses.
-    loginFailures: new RateLimiter({ limit: 30, windowMs: 15 * minute, now: clock }),
+    // Failed sign-ins from anywhere: caps password guessing even across many addresses. High enough
+    // that a few strangers cannot lock the admin out, and far too low to guess 12 characters.
+    loginFailures: new RateLimiter({ limit: 300, windowMs: 15 * minute, now: clock }),
   };
   const ipOptions = { trustProxyHops: config.TRUST_PROXY_HOPS, clientIpHeader: config.CLIENT_IP_HEADER };
   const hashIp = (ip: string) => createHash("sha256").update(`${config.sessionSecret}:${ip}`).digest("hex").slice(0, 16);
