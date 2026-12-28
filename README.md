@@ -48,8 +48,10 @@ Three things to ask in the chat:
   dark mode, and it loads only on the sites you allow.
 - **Shows what customers ask.** Questions per day, ratings, most used documents, and the questions
   your documents do not answer yet.
-- **Careful by default.** Documents are treated as data, not as orders: sentences that try to
-  instruct the bot are flagged and removed before it answers. Personal data is masked in logs. Message and daily limits keep the model bill under control.
+- **Careful by default.** Documents are treated as data, not as orders: obvious attempts to instruct
+  the bot are flagged and removed before it answers. Emails, phone and card numbers are masked in
+  logs. Message and daily limits cap the model bill, and every model answer is logged with its tokens
+  and response time.
 
 | Handoff inbox | Analytics |
 |---|---|
@@ -100,6 +102,8 @@ the official Claude and OpenAI SDKs.
 
 - Demo mode quotes sentences; it does not write. A question phrased very differently from the
   documents may go to a person although the answer is there.
+- A follow-up such as "and on the Fold?" is recognised by simple rules, and the tests of search and
+  answers have no follow-ups.
 - One server and one SQLite file. That is enough for a help centre of a few thousand passages; for
   more there is a [Postgres plan](docs/postgres.md).
 - One admin account, no roles.
